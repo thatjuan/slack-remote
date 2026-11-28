@@ -57,7 +57,7 @@ trap 'exit 1' HUP INT TERM
 app="$staging/SlackRemote.app"
 /bin/mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers"
 /bin/cp scripts/app/Info.plist "$app/Contents/Info.plist"
-/usr/bin/plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
+/usr/bin/plutil -insert CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 /usr/bin/install -m 755 "$build_dir/SlackRemoteHelper" "$app/Contents/MacOS/SlackRemote"
 # The installer and release package copy the bundled CLI. The helper no longer runs it.
 /usr/bin/install -m 755 "$build_dir/slack-remote" "$app/Contents/Helpers/slack-remote"
