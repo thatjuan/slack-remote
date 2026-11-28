@@ -27,7 +27,9 @@ On failure, `warnings`, `result` and `error.details` may be absent. For example,
 
 ## Command effects
 
-[`send`](commands/send.md) and [`reply`](commands/reply.md) post messages. [`react`](commands/react.md) adds an emoji reaction. [`upload`](commands/upload.md) shares a local file. All four check the account, write allowlist and conversation before changing Slack. A reply or threaded upload also checks the parent message.
+Reading history, searching and listing conversations or people leaves Slack unchanged, including the unread state of conversations.
+
+[`send`](commands/send.md) and [`reply`](commands/reply.md) post messages through Slack's Web API. [`react`](commands/react.md) adds an emoji reaction and [`upload`](commands/upload.md) shares a local file through the same API. All four check the account, write allowlist and conversation before changing Slack. A reply or threaded upload also checks the parent message.
 
 Pass `--dry-run` to run those checks and return a plan without changing Slack. The result contains `dryRun: true`, `team`, `conversation`, `conversationName` (or `null` when Slack has no name), `account` with `user` and `userName`, and a `plan` array.
 
@@ -70,3 +72,17 @@ Set `SLACK_REMOTE_CONFIG` to use a private config file at a different path. The 
 | `deadline` | `false` | The command ran out of time while paging. |
 
 A limit is a success. A paging deadline returns `partial_result` (19) with the available rows in the error envelope. Pass `--allow-partial` to receive the same result on stdout with exit status 0.
+
+## Shell example
+
+Keep the last processed Slack timestamp as a string and pass it to `--since`. The bound is exclusive. This example takes the timestamp as its first argument and prints the text of newer messages from the `notes` destination.
+
+```sh
+#!/bin/sh
+set -eu
+
+result=$(slack-remote read --dest notes --since "$1" --limit 100)
+printf '%s\n' "$result" | jq -r '.result.messages[].text'
+```
+
+To read a thread, pass its parent timestamp with `--thread`. Check `result.stopReason` if your script needs every message in a range.
