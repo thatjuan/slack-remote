@@ -2,20 +2,16 @@ import ArgumentParser
 import SlackRemoteCore
 
 struct Whoami: ParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Identify the Slack account in the current workspace.")
+    static let configuration = CommandConfiguration(abstract: "Identify the signed-in user in a Slack workspace.")
 
     @OptionGroup var options: CommandOptions
-    @Flag(help: "Save or replace this workspace's account in the private config.") var save = false
+    @Option(help: "Slack workspace ID.", transform: { raw in
+        guard let team = TeamID(raw) else { throw ValidationError("Expected a Slack team ID.") }
+        return team
+    }) var team: TeamID?
 
     func run() throws {
-        try CommandSupport.run("whoami", options: options) { _, tree, deadline in
-            var config = save ? try Config.load() ?? Config() : Config()
-            let account = try Account.identify(in: tree, deadline: deadline)
-            if save {
-                config.saveAccount(account)
-                try config.save()
-            }
-            return account
-        }
+        throw ExitCode(HelperClient.call(command: "whoami", operation: .whoami(WhoamiRequest(team: team)),
+                                         timeout: options.timeout))
     }
 }

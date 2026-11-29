@@ -1,8 +1,31 @@
 import Darwin
 import Foundation
+import os
 import Security
 
+/// Records the signal that interrupted a running helper call.
+public final class CancellationSignal: Sendable {
+    private let value = OSAllocatedUnfairLock<Int32?>(initialState: nil)
+    public var signal: Int32? { value.withLock { $0 } }
+
+    fileprivate func record(_ signal: Int32) { value.withLock { $0 = signal } }
+}
+
 public final class HelperServer: @unchecked Sendable {
+    public typealias CallHandler = @Sendable (HelperProtocol.Call, FileHandle?, CancellationSignal) async -> Reply
+
+    public struct Reply: Sendable {
+        public let stdout: Data
+        public let stderr: Data
+        public let status: Int32
+
+        public init(stdout: Data = Data(), stderr: Data = Data(), status: Int32) {
+            self.stdout = stdout
+            self.stderr = stderr
+            self.status = status
+        }
+    }
+
     public struct LastCommand {
         public let name: String
         public let status: Int32
@@ -10,8 +33,8 @@ public final class HelperServer: @unchecked Sendable {
     }
 
     private let listener: DispatchSourceRead
-    private let runnerURL: URL
     private let version: String
+    private let callHandler: CallHandler
     private let peerRequirement: SecRequirement?
     private let lock = NSLock()
     private var last: LastCommand?
@@ -19,11 +42,11 @@ public final class HelperServer: @unchecked Sendable {
     public var lastCommand: LastCommand? { lock.withLock { last } }
 
     public init(socketURL: URL = HelperProtocol.socketURL,
-                runnerURL: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/slack-remote"),
-                version: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                version: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+                callHandler: @escaping CallHandler)
         throws {
-        self.runnerURL = runnerURL
         self.version = version
+        self.callHandler = callHandler
         peerRequirement = try Self.signingRequirement()
 
         let directory = socketURL.deletingLastPathComponent()
@@ -108,34 +131,53 @@ public final class HelperServer: @unchecked Sendable {
     }
 
     private func serve(_ connection: HelperSocket) {
+        defer { connection.disconnect() }
         guard isAuthorized(connection.descriptor) else {
             try? connection.send(.rejected("unauthorized"))
             return
         }
         do {
-            guard let (request, file) = try connection.receiveRequest() else { return }
-            let runner: HelperRunner
-            do {
-                defer { if let file { close(file) } }
-                guard request.protocolVersion == HelperProtocol.version, request.clientVersion == version else {
-                    try connection.send(.rejected("version_mismatch"))
-                    return
-                }
-                do {
-                    runner = try HelperRunner.spawn(at: runnerURL, request: request, file: file, version: version)
-                } catch {
-                    try connection.send(.rejected("spawn_failed"))
-                    return
+            guard let (call, descriptor) = try connection.receiveCall() else { return }
+            let file = descriptor.map { FileHandle(fileDescriptor: $0, closeOnDealloc: true) }
+            guard call.protocolVersion == HelperProtocol.version, call.clientVersion == version else {
+                try connection.send(.rejected("version_mismatch"))
+                return
+            }
+
+            let done = DispatchSemaphore(value: 0)
+            let result = OSAllocatedUnfairLock<Reply?>(initialState: nil)
+            let cancellation = CancellationSignal()
+            let complete: @Sendable (Reply) -> Void = { reply in
+                result.withLock { current in
+                    guard current == nil else { return }
+                    current = reply
+                    done.signal()
                 }
             }
-            let status = runner.stream(to: connection)
+            let task = Task {
+                complete(await callHandler(call, file, cancellation))
+            }
+            DispatchQueue.global(qos: .userInitiated).async {
+                // This queue owns reads after the initial call. Disconnecting unblocks it.
+                defer { task.cancel() }
+                while let frame = try? connection.receive() {
+                    guard case .signal(let signal) = frame, [SIGINT, SIGTERM, SIGHUP].contains(signal) else { continue }
+                    cancellation.record(signal)
+                    let error = RemoteError.interrupted
+                    let bytes = try? Envelope.failure(call.command, error: error, result: nil as Bool?)
+                    complete(Reply(stderr: bytes ?? Data(), status: error.exitStatus))
+                    break
+                }
+            }
+            done.wait()
+            guard let response = result.withLock({ $0 }) else { return }
             lock.withLock {
-                last = LastCommand(name: request.arguments.first ?? "", status: status, time: Date())
+                last = LastCommand(name: call.command, status: response.status, time: Date())
             }
-            try connection.send(.exit(status))
-        } catch {
-            connection.disconnect()
-        }
+            try connection.send(.stdout(response.stdout))
+            try connection.send(.stderr(response.stderr))
+            try connection.send(.exit(response.status))
+        } catch {}
     }
 
     private static func signingRequirement() throws -> SecRequirement? {

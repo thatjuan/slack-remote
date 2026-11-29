@@ -1,25 +1,15 @@
 import ArgumentParser
-import Darwin
 
 @main
-enum Entry {
-    static func main() {
-        if let status = HelperClient.forwardIfAvailable(arguments: Array(CommandLine.arguments.dropFirst())) {
-            exit(status)
-        }
-        SlackRemote.main()
-    }
-}
-
 struct SlackRemote: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "slack-remote",
-        abstract: "Control the Slack desktop client in the current macOS session.",
+        abstract: "Read and write Slack through the signed-in sessions in SlackRemote.app.",
         version: SlackRemoteVersion.current,
         subcommands: [
-            Doctor.self, Current.self, Open.self, Read.self, Draft.self, Send.self,
-            Whoami.self, Dest.self, Inspect.self, Reply.self, React.self, Channels.self,
-            Members.self, People.self, Search.self, Upload.self,
+            Doctor.self, Whoami.self, Accounts.self, Dest.self,
+            Read.self, Search.self, Channels.self, Members.self, People.self,
+            Send.self, Reply.self, React.self, Upload.self,
         ]
     )
 }

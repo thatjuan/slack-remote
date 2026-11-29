@@ -11,6 +11,11 @@ struct MessageTextTests {
         ("example :Tada:", "invalid_emoji_name"),
         ("example :bad/name:", "invalid_emoji_name"),
         ("Good morning @ChAnNeL", "broadcast_mention"),
+        ("Hello @here", "broadcast_mention"),
+        ("Hello @everyone", "broadcast_mention"),
+        ("Hello <!here>", "broadcast_mention"),
+        ("Hello <!channel>", "broadcast_mention"),
+        ("Hello <!everyone>", "broadcast_mention"),
     ])
     func refusesUnsafeText(_ text: String, reason: String) {
         let error = #expect(throws: RemoteError.self) { try MessageText.validate(text, allowBroadcast: false) }
@@ -21,8 +26,9 @@ struct MessageTextTests {
         #expect(actual == reason)
     }
 
-    @Test func allowBroadcastPermitsHere() throws {
-        try MessageText.validate("Hello @here", allowBroadcast: true)
+    @Test(arguments: ["Hello @here", "Hello <!channel>"])
+    func allowBroadcastPermitsMentions(_ text: String) throws {
+        try MessageText.validate(text, allowBroadcast: true)
     }
 
     @Test func acceptsShortcodesUnicodeEmojiAndURLsWithPorts() throws {
@@ -33,10 +39,5 @@ struct MessageTextTests {
     @Test func normalizesLineEndingsTrailingNewlineAndUnicode() {
         let normalized = MessageText.normalize("e\u{0301}\r\nnext\r\n\r\n")
         #expect(Array(normalized.utf8) == Array("é\nnext\n".utf8))
-    }
-
-    @Test func collapseIgnoresOnlyWhitespaceLayout() {
-        #expect(MessageText.collapse("hello\nthere\n") == MessageText.collapse("hello there"))
-        #expect(MessageText.collapse("hello\nthere\n") != MessageText.collapse("hello again"))
     }
 }

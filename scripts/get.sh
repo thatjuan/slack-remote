@@ -85,7 +85,7 @@ main() {
         *) printf 'Add %s to PATH, for example:\n  echo '\''export PATH="%s:$PATH"'\'' >> ~/.zshrc\n' \
             "$prefix/bin" "$prefix/bin" ;;
     esac
-    printf 'Next, run: slack-remote doctor --grant (it grants access to SlackRemote, not your terminal)\n'
+    printf 'Next, choose Add Slack Account in the SlackRemote menu bar, or run: slack-remote accounts add --wait\n'
 }
 
 # Only replace a regular, executable, valid slack-remote binary.

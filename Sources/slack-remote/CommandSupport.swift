@@ -2,17 +2,14 @@ import ArgumentParser
 import Foundation
 import SlackRemoteCore
 
-enum RouteOption: String, ExpressibleByArgument {
-    case auto, sidebar
-
-    var preference: Navigator.RoutePreference { self == .sidebar ? .sidebar : .auto }
-}
-
 struct CommandOptions: ParsableArguments {
     @Option(help: "Time limit for the command in seconds.") var timeout: Double = 15
-    @Flag(help: "Print aggregate Accessibility diagnostics to stderr.") var debug = false
 
     func validate() throws {
+        try Self.validateTimeout(timeout)
+    }
+
+    static func validateTimeout(_ timeout: Double) throws {
         guard timeout.isFinite, timeout > 0 else {
             throw ValidationError("--timeout must be a finite number greater than zero.")
         }
@@ -30,14 +27,7 @@ struct DestinationOptions: ParsableArguments {
         return conversation
     }) var channel: ConversationID?
 
-    @Option(help: "Slack user ID for a direct message link.", transform: { raw in
-        guard let user = UserID(raw) else { throw ValidationError("Expected a Slack user ID.") }
-        return user
-    }) var user: UserID?
-
     @Option(help: "Configured destination name.") var dest: String?
-    @Option(help: "Navigation route (auto or sidebar).") var route: RouteOption = .auto
-    @Flag(help: "Allow changes while Slack is in use.") var interrupt = false
 
     var hasDestination: Bool { dest != nil || team != nil }
 
@@ -53,165 +43,97 @@ struct DestinationOptions: ParsableArguments {
         guard (team == nil) == (channel == nil) else {
             throw ValidationError("Supply --team and --channel together.")
         }
-        if (requireDestination || user != nil || route != .auto), !hasDestination {
+        if requireDestination, !hasDestination {
             throw ValidationError("Supply --dest or both --team and --channel.")
         }
     }
 
     func resolve(using config: Config?) throws -> Destination? {
         if let dest {
-            guard let destination = config?.destinations[dest] else { throw RemoteError.unsupportedDestination }
-            return destination
+            return try Self.resolveNamed(dest, using: config)
         }
         if let team, let channel { return Destination(team: team, conversation: channel) }
         return nil
+    }
+
+    static func resolveNamed(_ name: String, using config: Config?) throws -> Destination {
+        guard let destination = config?.destinations[name] else { throw RemoteError.unsupportedDestination }
+        return destination
     }
 
     func requireDestination(using config: Config?) throws -> Destination {
         guard let destination = try resolve(using: config) else { throw RemoteError.unsupportedDestination }
         return destination
     }
+}
 
-    func navigate(to destination: Destination, app: SlackApp, forReading: Bool = false,
-                  in tree: SlackTree, deadline: Date) throws
-        -> NavigationResult {
-        try Navigator(slackApp: app).navigate(to: destination, user: user, interrupt: interrupt,
-                                              preference: route.preference, forReading: forReading,
-                                              in: tree, deadline: deadline)
+struct ListingOptions: ParsableArguments {
+    @Option(help: "Maximum rows to return, from 1 to 5,000.") var limit = 500
+    @Flag(help: "Return the rows collected before the deadline.") var allowPartial = false
+
+    func validate() throws {
+        try CommandSupport.validateLimit(limit, maximum: 5000)
     }
 }
 
-enum Previewable<Actual: Encodable>: Encodable {
-    case actual(Actual)
-    case preview(DryRun)
+struct WorkspaceOptions: ParsableArguments {
+    @Option(help: "Slack workspace ID.", transform: { raw in
+        guard let team = TeamID(raw) else { throw ValidationError("Expected a Slack team ID.") }
+        return team
+    }) var team: TeamID?
+}
 
-    func encode(to encoder: Encoder) throws {
-        switch self {
-        case .actual(let result): try result.encode(to: encoder)
-        case .preview(let result): try result.encode(to: encoder)
+/// Common flags for Slack writes and their dry runs.
+struct WriteOptions: ParsableArguments {
+    @OptionGroup var command: CommandOptions
+    @OptionGroup var target: DestinationOptions
+    @Flag(help: "Verify the destination and show the planned write.") var dryRun = false
+
+    func validate() throws { try target.validate(requireDestination: true) }
+
+    /// Preserves a named destination so the helper resolves it against its loaded config.
+    func destination() throws -> WriteTarget {
+        if let name = target.dest { return .named(name) }
+        if let team = target.team, let channel = target.channel {
+            return .explicit(Destination(team: team, conversation: channel))
         }
+        throw ValidationError("Supply --dest or both --team and --channel.")
     }
+}
+
+/// Parses the timestamp syntax shared by write commands.
+func writeTimestamp(_ raw: String) throws -> String {
+    guard SlackTimestamp.isValid(raw) else { throw ValidationError("Expected a Slack message timestamp.") }
+    return raw
 }
 
 enum CommandSupport {
-    private struct Success<Output: Encodable>: Encodable {
-        var ok = true
-        let command: String
-        let slackVersion: String?
-        let warnings: [String]
-        let result: Output
-    }
-
-    private struct Failure<Output: Encodable>: Encodable {
-        struct ErrorBody: Encodable {
-            let code: String
-            let message: String
-            let details: [String: RemoteError.Detail]?
+    static func validateLimit(_ limit: Int, maximum: Int) throws {
+        guard (1...maximum).contains(limit) else {
+            throw ValidationError("--limit must be between 1 and \(maximum).")
         }
-
-        var ok = false
-        let command: String
-        let slackVersion: String?
-        let warnings: [String]?
-        let result: Output?
-        let error: ErrorBody
     }
 
-    static func run<Output: Encodable>(
-        _ command: String, options: CommandOptions, allowOverlays: Bool = false,
-        output: ((SlackApp, Output) throws -> Void)? = nil,
-        work: (SlackApp, SlackTree, Date) throws -> Output
-    ) throws {
-        var app: SlackApp?
+    /// Resolves config-backed options before sending the typed operation to the helper.
+    static func call(_ command: String, timeout: Double, operation: () throws -> SlackRemoteCore.Operation) throws {
+        let request: SlackRemoteCore.Operation
         do {
-            let (slack, result) = try withSession(options: options, allowOverlays: allowOverlays, prepare: {}) {
-                slack, tree, deadline, _ in
-                app = slack
-                return try work(slack, tree, deadline)
-            }
-            if let output { try output(slack, result) }
-            else { try succeed(command, app: slack, result: result) }
-        } catch {
-            try fail(command, error: remoteError(error), app: app, result: nil as Bool?)
+            request = try operation()
+        } catch let error as RemoteError {
+            try Envelope.writeFailure(command, error: error)
+            throw ExitCode(error.exitStatus)
         }
+        throw ExitCode(HelperClient.call(command: command, operation: request, timeout: timeout))
     }
 
-    static func withSession<Context, Output>(
-        options: CommandOptions, allowOverlays: Bool = false, prepare: () throws -> Context,
-        work: (SlackApp, SlackTree, Date, Context) throws -> Output
-    ) throws -> (SlackApp, Output) {
-        let deadline = Date().addingTimeInterval(options.timeout)
-        try CommandLock.acquire(deadline: deadline)
-        let context = try prepare()
-        try Environment.requireUnlocked(Environment.guiSession())
-        try Environment.requireAccessibilityTrust()
-        let running = try SlackApp.requireRunning()
-        try SlackApp.requireVisible(running)
-        let app = try SlackApp(running: running)
-        let result = try app.withTree(deadline: deadline) { tree in
-            if options.debug { debugTree(tree) }
-            if !allowOverlays { try Overlays.requireUnblocked(in: tree) }
-            return try work(app, tree, deadline, context)
-        }
-        return (app, result)
-    }
-
-    static func runLocal<Output: Encodable>(_ command: String, options: CommandOptions,
-                                            work: () throws -> Output) throws {
+    /// Runs a local command and writes its JSON envelope to the appropriate stream.
+    static func run<Output: Encodable>(_ command: String, work: () throws -> Output) throws {
         do {
-            try CommandLock.acquire(deadline: Date().addingTimeInterval(options.timeout))
-            try succeed(command, app: nil, result: work())
+            try FileHandle.standardOutput.write(contentsOf: Envelope.success(command, result: try work()))
         } catch {
-            try fail(command, error: remoteError(error), result: nil as Bool?)
+            let failure = error as? RemoteError ?? .internalError(operation: "run_command")
+            try Envelope.writeFailure(command, error: failure)
+            throw ExitCode(failure.exitStatus)
         }
-    }
-
-    static func succeed<Output: Encodable>(_ command: String, app: SlackApp?, result: Output) throws {
-        let envelope = Success(command: command, slackVersion: app?.version,
-                               warnings: app?.warnings ?? [], result: result)
-        try write(envelope, to: .standardOutput)
-    }
-
-    static func fail<Output: Encodable>(_ command: String, error: RemoteError,
-                                         app: SlackApp? = nil, result: Output?) throws -> Never {
-        try writeFailure(command, error: error, app: app, result: result)
-        throw ExitCode(error.exitStatus)
-    }
-
-    static func writeFailure<Output: Encodable>(_ command: String, error: RemoteError,
-                                                 app: SlackApp? = nil, result: Output?) throws {
-        let envelope = Failure(command: command, slackVersion: app?.version, warnings: app?.warnings, result: result,
-                               error: .init(code: error.code, message: error.message, details: error.details))
-        try write(envelope, to: .standardError)
-    }
-
-    static func remoteError(_ error: any Error) -> RemoteError {
-        error as? RemoteError ?? .internalError(operation: "run_command")
-    }
-
-    static func treeDetail(_ tree: SlackTree) -> String? {
-        guard let info = tree.sessionInfo else { return nil }
-        let seconds = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), info.elapsed)
-        return "\(info.mode.rawValue), settled in \(seconds) s, \(info.nodeCount) nodes"
-    }
-
-    static func debugTree(_ tree: SlackTree) {
-        let counts = [Locators.webArea, Locators.primaryView].map { locator in
-            let count = tree.windows.reduce(0) { $0 + $1.all(locator).count }
-            return "\(locator.name)=\(count)"
-        }.joined(separator: " ")
-        debug([treeDetail(tree), counts].compactMap { $0 }.joined(separator: " | "))
-    }
-
-    static func debug(_ detail: String) {
-        try? FileHandle.standardError.write(contentsOf: Data("\(detail)\n".utf8))
-    }
-
-    private static func write(_ value: some Encodable, to handle: FileHandle) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        var data = try encoder.encode(value)
-        data.append(0x0a)
-        try handle.write(contentsOf: data)
     }
 }

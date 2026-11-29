@@ -13,20 +13,22 @@ let package = Package(
     ],
     targets: [
         .target(name: "SlackRemoteCore", linkerSettings: [
-            .linkedFramework("ApplicationServices"),
-            .linkedFramework("AppKit"),
-            .linkedFramework("CoreGraphics"),
             .linkedFramework("Security"),
         ]),
         .executableTarget(name: "slack-remote", dependencies: [
             "SlackRemoteCore",
             .product(name: "ArgumentParser", package: "swift-argument-parser"),
         ]),
-        .executableTarget(name: "SlackRemoteHelper", dependencies: ["SlackRemoteCore"], linkerSettings: [
+        .target(name: "SlackRemoteWeb", dependencies: ["SlackRemoteCore"], linkerSettings: [
+            .linkedFramework("WebKit"),
+            .linkedFramework("AppKit"),
+        ]),
+        .executableTarget(name: "SlackRemoteHelper", dependencies: ["SlackRemoteCore", "SlackRemoteWeb"], linkerSettings: [
             .linkedFramework("AppKit"),
             .linkedFramework("ServiceManagement"),
         ]),
         .testTarget(name: "SlackRemoteCoreTests", dependencies: ["SlackRemoteCore"]),
+        .testTarget(name: "SlackRemoteWebTests", dependencies: ["SlackRemoteWeb"]),
     ],
     swiftLanguageModes: [.v5]
 )

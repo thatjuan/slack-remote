@@ -5,13 +5,12 @@
   </picture>
 </p>
 
-`slack-remote` is a macOS command-line tool for reading and controlling the Slack desktop client. It uses Slack’s documented deep links and macOS Accessibility to navigate conversations, read rendered messages, search and send.
+`slack-remote` reads and writes Slack through a signed-in Slack session inside SlackRemote.app. It works without the Slack desktop app or macOS Accessibility permission.
 
 ## Requirements
 
-- The binary targets macOS 14 or later on Apple silicon and Intel.
-- Sign in to the Slack desktop app and keep it open and visible in an unlocked macOS GUI session.
-- SlackRemote.app holds the Accessibility permission. Grant it once with `slack-remote doctor --grant`. Your terminal needs no permission when you use the helper.
+- macOS 14 or later on Apple silicon or Intel.
+- SlackRemote.app running. It starts at login by default.
 
 ## Install
 
@@ -19,13 +18,13 @@
 curl -fsSL https://raw.githubusercontent.com/thatjuan/slack-remote/main/scripts/get.sh | sh
 ```
 
-The script downloads the latest release, checks its SHA-256 and code signature, and installs the universal CLI into `~/.local/bin`. It puts SlackRemote.app in `~/Applications` and launches it. SlackRemote is a menu bar app with no Dock icon. It starts at login by default. The release uses a notarized Developer ID signature so the Accessibility grant survives upgrades.
+The script downloads the latest release, checks its SHA-256 and code signature, and installs the universal CLI into `~/.local/bin`. It puts SlackRemote.app in `~/Applications` and launches it.
 
 Run the same command to upgrade. Pipe it to `sh -s -- --prefix DIR` to put the CLI in `DIR/bin`. If the bin directory is missing from your `PATH`, the script prints the line to add to `~/.zshrc`.
 
 To install by hand, download `slack-remote-<version>-macos.zip` and its `.sha256` file, check the zip with `shasum -a 256 -c`, then extract it. Copy `slack-remote` onto your `PATH`, move SlackRemote.app into `~/Applications`, and open it. [Latest release](https://github.com/thatjuan/slack-remote/releases/latest)
 
-To uninstall, run `scripts/uninstall.sh` from a source checkout. Pass the same `--prefix DIR` if you used one during install. To remove the files by hand, turn off Open at Login in the SlackRemote menu, quit the app, and delete it and the CLI.
+To uninstall, run `scripts/uninstall.sh` from a source checkout. Pass the same `--prefix DIR` if you used one during install. To remove the files by hand, turn off **Open at Login** in the SlackRemote menu, quit the app, and delete it and the CLI.
 
 ### Build from source
 
@@ -37,20 +36,15 @@ cd slack-remote &&
 scripts/install.sh
 ```
 
-The installer builds and starts SlackRemote.app in `~/Applications` and installs the CLI into `~/.local/bin`. Pass `--prefix DIR` to put the CLI in `DIR/bin`. By default, the installer signs the app ad hoc and macOS asks for Accessibility access again after each rebuild.
-
-#### Sign your build
-
-1. Open **Keychain Access › Certificate Assistant › Create a Certificate…**. Name it `slack-remote local`, set **Identity Type** to **Self Signed Root** and **Certificate Type** to **Code Signing**, then create the certificate.
-2. Run `security find-identity -v -p codesigning` and check that the certificate is listed.
-3. Run `scripts/install.sh --sign "slack-remote local"`. If `codesign` asks for keychain access the first time, choose **Always Allow**.
-4. Run `slack-remote doctor --grant` once. Rebuilds signed with the same certificate keep the grant.
+The installer builds and starts SlackRemote.app in `~/Applications` and installs the CLI into `~/.local/bin`. Pass `--prefix DIR` to put the CLI in `DIR/bin`. The installer uses ad hoc signing by default. Pass `--sign IDENTITY` to use a code-signing identity from your keychain.
 
 ## First run
 
-Run `slack-remote doctor --grant`, turn on the switch for SlackRemote when Settings opens, and resolve any failed checks. You can also enable SlackRemote manually in **System Settings › Privacy & Security › Accessibility** (**Device Control and Data Access** on macOS 27). In each workspace you plan to write to, run `slack-remote whoami --save` to record the active account in your local config.
+Choose **Add Slack Account…** in the SlackRemote menu bar, or run `slack-remote accounts add --wait`. Sign in in the window that opens. While that window is open, SlackRemote appears in the Dock and shows **SlackRemote**, **Edit**, and **Window** menus. Close the window with **Done** to return to the menu bar app.
 
-To set up a named destination, open the conversation in Slack and run `slack-remote current`. Put the returned `team` and `conversation` IDs in `TEAM_ID` and `CONVERSATION_ID`, then save and use the alias.
+Run `slack-remote whoami` to verify the session and get the workspace ID. If you have signed in to several workspaces, use `slack-remote accounts list` to find the ID and pass it to `whoami --team`.
+
+Use `slack-remote channels --team "$TEAM_ID"` to find a conversation ID, then save and use it as a named destination.
 
 ```sh
 slack-remote dest add notes --team "$TEAM_ID" --channel "$CONVERSATION_ID"
@@ -59,38 +53,30 @@ slack-remote read --dest notes
 
 Set `restrictWritesToDestinations` to `true` in `~/.config/slack-remote/config.json` to restrict writes to configured destinations. Keep the file private with mode `0600`.
 
+If a session expires, choose **Sign In Again…** for that account in the SlackRemote menu.
+
 ## Commands
 
 | Command | Purpose |
 | --- | --- |
-| [`doctor`](docs/commands/doctor.md) | Check the local session and Slack prerequisites |
-| [`current`](docs/commands/current.md) | Report the view Slack is displaying |
-| [`whoami`](docs/commands/whoami.md) | Identify the signed-in account and optionally save it |
+| [`accounts`](docs/commands/accounts.md) | List, add or remove signed-in accounts |
+| [`doctor`](docs/commands/doctor.md) | Check SlackRemote.app and its Slack sessions |
+| [`whoami`](docs/commands/whoami.md) | Identify the signed-in workspace and user |
 | [`dest`](docs/commands/dest.md) | Save or list named destinations |
-| [`open`](docs/commands/open.md) | Open and verify a conversation |
-| [`read`](docs/commands/read.md) | Read rendered messages, history or a thread |
-| [`channels`](docs/commands/channels.md) | List sidebar or channel browser conversations |
-| [`members`](docs/commands/members.md) | List members of a channel or group |
-| [`people`](docs/commands/people.md) | List the workspace people directory |
-| [`search`](docs/commands/search.md) | Search Slack and optionally jump to a message |
-| [`draft`](docs/commands/draft.md) | Set or clear a draft after checking its content |
-| [`send`](docs/commands/send.md) | Send text to a verified conversation |
-| [`reply`](docs/commands/reply.md) | Send text in a verified thread |
-| [`react`](docs/commands/react.md) | Add an emoji reaction to a verified message |
-| [`upload`](docs/commands/upload.md) | Send one local file to a conversation or thread |
-| [`inspect`](docs/commands/inspect.md) | Print the Accessibility structure for diagnosis |
+| [`read`](docs/commands/read.md) | Read conversation history or a thread |
+| [`channels`](docs/commands/channels.md) | List channel memberships, DMs or public channels |
+| [`members`](docs/commands/members.md) | List members of a conversation |
+| [`people`](docs/commands/people.md) | List people in a workspace |
+| [`search`](docs/commands/search.md) | Search for messages or files |
+| [`send`](docs/commands/send.md) | Post a message |
+| [`reply`](docs/commands/reply.md) | Reply in a thread |
+| [`react`](docs/commands/react.md) | Add an emoji reaction |
+| [`upload`](docs/commands/upload.md) | Share a local file with a conversation or thread |
 
-See the [scripting reference](docs/scripting.md) for JSON, exit statuses and a shell example. The [release validation matrix](docs/validation/matrix.md) records tested workflows and open gaps.
+See the [scripting reference](docs/scripting.md) for JSON, exit statuses and a shell example. The [release validation matrix](docs/validation/matrix.md) records tested workflows.
 
 ## Limits
 
-- The CLI sees what Slack renders. History scrolls through the client within the supplied bounds. Slack controls search ranking, results and excerpts. History reports an incomplete result when it cannot verify the start of the conversation. [History validation](docs/validation/v1-foundation.md)
-- Opening a conversation or thread marks it viewed as it would in the desktop app. Search can add terms to Slack’s recent searches.
-- The lock serializes commands against one Slack client. An assistive tool that also toggles Slack’s Accessibility mode can cause `tree_unavailable`.
-- Enterprise Grid, multiple Slack windows and non-English Slack are unvalidated. Core view locators use structure and are expected to work in other languages. The upload item and the directory fallback through **Add channels › Browse channels** use English labels. [Upload validation](docs/validation/upload.md), [listing validation](docs/validation/listing.md)
-- The channel browser and people directory may return partial results. Slack did not expose a reliable end marker for either list or an expected count for the people directory. [Listing validation](docs/validation/listing.md)
-- The members command supports channel and group lists. A self-DM has no supported members view. [Listing validation](docs/validation/listing.md)
-- Slack’s attachment preview can stay open during verified self-DM navigation and reads. Primary draft, send, and upload commands can use the configured self-DM composer when that exact preview stays passive. [Self-DM validation](docs/validation/write.md#live-recovery-under-the-passive-preview)
-- People and Channels search sources require workspace scope because Slack drops the conversation filter on those tabs. The DMs source does not support a channel scope. Search can filter a DM only for the saved self-DM, which Slack exposes as a verifiable quick filter. Jump requires a message result with a verifiable identity. [Search validation](docs/validation/search.md)
-- The native file picker sometimes omits paths from its Accessibility rows. Upload can use Slack’s native Paste command after it verifies composer focus. [Upload validation](docs/validation/upload.md)
-- Inline emoji whose shortcodes Slack omits are flagged as `emojiOmitted`. Reaction controls that do not expose a verifiable identity cause the command to stop. [Thread and reaction validation](docs/validation/threads-reactions.md)
+- SlackRemote uses Slack's web-client session and its Web API methods. Slack can change either.
+- Slack's rate limits apply. The helper retries rate-limited requests when the delay fits within the command's deadline.
+- Email sign-in with a confirmation code and Google sign-in passed testing in the embedded window. SAML, Okta and Enterprise Grid are unvalidated. [Sign-in validation](docs/validation/webkit-poc.md)

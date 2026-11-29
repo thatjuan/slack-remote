@@ -43,5 +43,7 @@ if [ -f "$target" ]; then
 else
     printf 'Already absent %s\n' "$target"
 fi
-printf 'Kept %s\n' "$HOME/.config/slack-remote" "$HOME/Library/Application Support/slack-remote"
-printf 'You can remove the Accessibility entry for SlackRemote in System Settings.\n'
+printf 'Kept %s\n' "$HOME/.config/slack-remote" \
+    "$HOME/Library/Application Support/slack-remote" \
+    "$HOME/Library/WebKit/com.thatjuan.slack-remote.helper"
+printf 'Removing the WebKit folder listed above and accounts.json under Application Support/slack-remote signs SlackRemote out of every workspace.\n'

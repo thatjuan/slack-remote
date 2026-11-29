@@ -6,84 +6,65 @@ import Testing
 struct HelperServerTests {
     private static let version = "test-version"
 
-    @Test func streamsRunnerOutputAndStatus() throws {
-        try withServer(script: """
-            printf '%s:%s:%s:%s\\n' "$1" "$SLACK_REMOTE_NO_HELPER" "$SLACK_REMOTE_VIA_HELPER" "$SLACK_REMOTE_CONFIG"
-            test -f ./runner || exit 8
-            echo error >&2
-            exit 7
-            """) { server, root, socket in
-            let config = root.appendingPathComponent("my config.json").path
-            let request = HelperProtocol.Request(clientVersion: Self.version, arguments: ["test"],
-                                                 workingDirectory: root.path, passesFile: false, configPath: config)
-            try socket.send(.request(request))
+    @Test func routesTypedCalls() throws {
+        try withServer(callHandler: { call, _, _ in
+            .init(stdout: Data(call.command.utf8), stderr: Data("test stderr".utf8), status: 3)
+        }) { server, socket in
+            try socket.send(.call(call()))
             let result = try readResult(socket)
-            #expect(result.stdout == Data("test:1:test-version:\(config)\n".utf8))
-            #expect(result.stderr == Data("error\n".utf8))
-            #expect(result.status == 7)
-            #expect(server.lastCommand?.name == "test")
-            #expect(server.lastCommand?.status == 7)
-        }
-    }
-
-    @Test func forwardsSignalToRunner() throws {
-        try withServer(script: """
-            trap 'echo interrupted; exit 130' INT
-            echo ready
-            while :; do /bin/sleep 0.05; done
-            """) { _, root, socket in
-            try socket.send(.request(request(root)))
-            var ready = Data()
-            while ready.count < 6 {
-                guard case .stdout(let bytes) = try socket.receive() else { throw TestError.unexpectedFrame }
-                ready.append(bytes)
-            }
-            #expect(ready == Data("ready\n".utf8))
-            try socket.send(.signal(SIGINT))
-            let result = try readResult(socket)
-            #expect(result.stdout == Data("interrupted\n".utf8))
-            #expect(result.status == 130)
+            #expect(result.stdout == Data("accounts list".utf8))
+            #expect(result.stderr == Data("test stderr".utf8))
+            #expect(result.status == 3)
+            #expect(server.lastCommand?.name == "accounts list")
+            #expect(server.lastCommand?.status == 3)
         }
     }
 
     @Test(arguments: [true, false])
     func rejectsVersionMismatch(_ wrongProtocol: Bool) throws {
-        try withServer(script: "exit 7") { server, root, socket in
-            let request = HelperProtocol.Request(protocolVersion: wrongProtocol ? HelperProtocol.version + 1
-                                                    : HelperProtocol.version,
-                                                 clientVersion: wrongProtocol ? Self.version : "older-version",
-                                                 arguments: ["test"], workingDirectory: root.path, passesFile: false)
-            try socket.send(.request(request))
+        try withServer { server, socket in
+            let protocolVersion = HelperProtocol.version + (wrongProtocol ? 1 : 0)
+            let clientVersion = wrongProtocol ? Self.version : "older-version"
+            let call = HelperProtocol.Call(protocolVersion: protocolVersion, clientVersion: clientVersion,
+                                           command: "accounts list", operation: .accountsList(AccountsListRequest()))
+            try socket.send(.call(call))
             #expect(try socket.receive() == .rejected("version_mismatch"))
             #expect(server.lastCommand == nil)
         }
     }
 
-    @Test func passesUploadDescriptorAtThree() throws {
-        try withServer(script: "/bin/cat /dev/fd/3") { _, root, socket in
-            let source = root.appendingPathComponent("source")
-            let bytes = Data([0, 42, 255])
-            try bytes.write(to: source)
-            let file = open(source.path, O_RDONLY | O_CLOEXEC)
-            try #require(file >= 0)
-            defer { close(file) }
-            try FileManager.default.removeItem(at: source)
-            try socket.send(.request(request(root, arguments: ["upload"], passesFile: true)), passing: file)
+    @Test(arguments: [SIGINT, SIGTERM, SIGHUP])
+    func cancelsCallAndReturnsInterrupted(_ signal: Int32) throws {
+        let cancelled = DispatchSemaphore(value: 0)
+        try withServer(callHandler: { _, _, cancellation in
+            do { try await Task.sleep(for: .seconds(30)) }
+            catch {
+                #expect(cancellation.signal == signal)
+                cancelled.signal()
+            }
+            return .init(status: 1)
+        }) { server, socket in
+            try socket.send(.call(call()))
+            try socket.send(.signal(signal))
             let result = try readResult(socket)
-            #expect(result.stdout == bytes)
-            #expect(result.stderr.isEmpty)
-            #expect(result.status == 0)
+            #expect(result.stdout.isEmpty)
+            #expect(String(decoding: result.stderr, as: UTF8.self).contains("\"interrupted\""))
+            #expect(result.status == 130)
+            #expect(server.lastCommand?.status == 130)
+            #expect(cancelled.wait(timeout: .now() + 1) == .success)
         }
     }
 
     private enum TestError: Error { case unexpectedFrame }
 
-    private func request(_ root: URL, arguments: [String] = ["test"], passesFile: Bool = false)
-        -> HelperProtocol.Request {
-        .init(clientVersion: Self.version, arguments: arguments, workingDirectory: root.path, passesFile: passesFile)
+    private func call() -> HelperProtocol.Call {
+        .init(clientVersion: Self.version, command: "accounts list", operation: .accountsList(AccountsListRequest()))
     }
 
-    private func withServer(script: String, _ work: (HelperServer, URL, HelperSocket) throws -> Void) throws {
+    private func withServer(
+        callHandler: @escaping HelperServer.CallHandler = { _, _, _ in .init(status: 0) },
+        _ work: (HelperServer, HelperSocket) throws -> Void
+    ) throws {
         let files = FileManager.default
         var template = Array(files.temporaryDirectory.appendingPathComponent("hXXXXXX").path.utf8CString)
         let path = try template.withUnsafeMutableBufferPointer { buffer in
@@ -92,18 +73,15 @@ struct HelperServerTests {
         }
         let root = URL(fileURLWithPath: path, isDirectory: true)
         defer { try? files.removeItem(at: root) }
-        let runner = root.appendingPathComponent("runner")
-        try Data("#!/bin/sh\n\(script)\n".utf8).write(to: runner)
-        try #require(chmod(runner.path, 0o700) == 0)
         let socketURL = root.appendingPathComponent("s")
-        let server = try HelperServer(socketURL: socketURL, runnerURL: runner, version: Self.version)
+        let server = try HelperServer(socketURL: socketURL, version: Self.version, callHandler: callHandler)
         defer { server.stop() }
         let socket = try HelperSocket.connect(to: socketURL)
         defer { socket.disconnect() }
         var timeout = timeval(tv_sec: 5, tv_usec: 0)
         try #require(setsockopt(socket.descriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout,
                                 socklen_t(MemoryLayout.size(ofValue: timeout))) == 0)
-        try work(server, root, socket)
+        try work(server, socket)
     }
 
     private func readResult(_ socket: HelperSocket) throws -> (stdout: Data, stderr: Data, status: Int32) {

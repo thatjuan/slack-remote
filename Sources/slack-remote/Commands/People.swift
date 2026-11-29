@@ -1,21 +1,19 @@
 import ArgumentParser
 import SlackRemoteCore
 
+/// Lists the users in a workspace.
 struct People: ParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "List the Slack workspace people directory.")
+    static let configuration = CommandConfiguration(abstract: "List people in a Slack workspace.")
 
     @OptionGroup var options: CommandOptions
+    @OptionGroup var workspace: WorkspaceOptions
     @OptionGroup var listing: ListingOptions
-    @OptionGroup var workspace: ListingWorkspace
+    @Flag(help: "Include bots and Slackbot.") var includeBots = false
+    @Flag(help: "Include deleted users.") var includeDeleted = false
 
     func run() throws {
-        try listing.run("people", options: options) { app, tree, bounds in
-            try Directory.withWorkspace(workspace.team, app: app, in: tree, deadline: bounds.deadline) { team in
-                _ = try Account.verify(team: team, in: tree, config: Config.load(), access: .read,
-                                       deadline: bounds.deadline, warn: app.warn)
-                let snapshot = try Directory.people(team: team, app: app, in: tree, bounds: bounds)
-                return (MemberListingResult(team: team, snapshot: snapshot), snapshot.listing.stopReason)
-            }
-        }
+        let request = PeopleRequest(team: workspace.team, includeBots: includeBots, includeDeleted: includeDeleted,
+                                    limit: listing.limit, allowPartial: listing.allowPartial)
+        throw ExitCode(HelperClient.call(command: "people", operation: .people(request), timeout: options.timeout))
     }
 }
