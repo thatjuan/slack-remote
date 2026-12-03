@@ -19,13 +19,6 @@ public struct ReadRequest: RemoteOperation, Equatable {
         self.allowPartial = allowPartial
     }
 
-    private struct Page: CursorPage {
-        let messages: [SlackMessage]
-        let responseMetadata: SlackCursor?
-        var items: [SlackMessage] { messages }
-        var nextCursor: String? { responseMetadata?.nextCursor }
-    }
-
     public func run(in context: OperationContext) async throws -> ReadResult {
         let api = try await context.api(destination.team)
         var params = ["channel": destination.conversation.rawValue]
@@ -34,7 +27,7 @@ public struct ReadRequest: RemoteOperation, Equatable {
         params["latest"] = until
 
         let page = try await api.paginate(thread == nil ? "conversations.history" : "conversations.replies",
-                                          params, limit: limit, as: Page.self) { messages, number in
+                                          params, limit: limit, as: MessagePage.self) { messages, number in
             if number == 1, let thread {
                 guard let parent = messages.first, parent.ts == thread, (parent.threadTs ?? thread) == thread else {
                     throw RemoteError.messageNotFound
@@ -55,6 +48,13 @@ public struct ReadRequest: RemoteOperation, Equatable {
                                 readAt: Date().ISO8601Format(), messages: messages)
         return try result.returningPartial(allowPartial)
     }
+}
+
+struct MessagePage: CursorPage {
+    let messages: [SlackMessage]
+    let responseMetadata: SlackCursor?
+    var items: [SlackMessage] { messages }
+    var nextCursor: String? { responseMetadata?.nextCursor }
 }
 
 /// Messages in chronological order and the bounds covered by the read.

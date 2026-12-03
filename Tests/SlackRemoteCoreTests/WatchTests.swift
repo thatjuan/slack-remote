@@ -161,7 +161,7 @@ struct WatchTests {
     @Test func preservesOutputKeyOrderAndNulls() throws {
         let sample = WatchEvent(try change(message()), in: workspace(), kind: .channel,
                                 conversationName: nil, userName: nil, fromCli: false)
-        let expected = #"{"type":"message","team":"T012345678","conversation":"C012345678","conversationKind":"channel","conversationName":null,"ts":"1700000000.000001","threadTs":null,"user":"U012345678","userName":null,"botId":null,"subtype":null,"text":"deploy failed","files":[],"fromSelf":true,"fromCli":false,"mentionsSelf":false}"#
+        let expected = #"{"type":"message","team":"T012345678","conversation":"C012345678","conversationKind":"channel","conversationName":null,"ts":"1700000000.000001","threadTs":null,"user":"U012345678","userName":null,"botId":null,"subtype":null,"text":"deploy failed","files":[],"fromSelf":true,"fromCli":false,"mentionsSelf":false,"backfill":false}"#
         #expect(String(decoding: try sample.line(), as: UTF8.self) == expected + "\n")
         let gap = WatchEvent(team: team, reason: .overflow, since: nil)
         #expect(String(decoding: try gap.line(), as: UTF8.self) == #"{"type":"gap","team":"T012345678","reason":"overflow","since":null}"# + "\n")

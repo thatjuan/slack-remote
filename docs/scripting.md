@@ -62,7 +62,9 @@ Set `SLACK_REMOTE_CONFIG` to use a private config file at a different path. The 
 
 ## Live events
 
-Read each complete stdout line from [`watch`](commands/watch.md) as a JSON object. A `gap` line means the connection reconnected or the event buffer overflowed. Its `since` field holds the timestamp of the last event written for that workspace, or `null`. Gaps bypass filters and do not count toward `--count`.
+Read each complete stdout line from [`watch`](commands/watch.md) as a JSON object. With `--exec`, the handler receives that line on stdin. Message lines have a boolean `backfill` field that is true for history and false for live delivery.
+
+Watches scoped to named conversations replay messages after a reconnect or buffer overflow. Broader watches report `reconnect` or `overflow` gaps with the timestamp of the last event written for the workspace, or `null`. A `backfill_limit` gap means a conversation had more than 1,000 messages after the replay boundary in `since`. The replay keeps the newest 1,000 before applying filters. Gaps bypass filters and do not count toward `--count`.
 
 `watch` exits 0 when it writes `--count N` events, or when `--for` elapses and no count was requested. If time runs out before a requested count, it exits 18 and includes `"result": {"matched": k}` in the stderr envelope. Ctrl-C exits 130. `--timeout` limits setup and the first connection.
 

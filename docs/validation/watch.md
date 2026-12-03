@@ -15,4 +15,18 @@ Live tests ran on jmbp in GIF Monger, using #slack-remote and the self-DM.
 | Interrupt a running watch | SIGINT returned the `interrupted` envelope and exit 130. |
 | Disconnect and restore Wi-Fi | Pending a manual run with Juan. The fake-socket test covers `goodbye`, one reconnect gap, and continued delivery. |
 
-`swift build` passed. `swift test` passed 80 tests, including event decoding, filtering, JSON layout, overflow, reconnects, and streaming helper frames.
+## History replay and callbacks
+
+On December 2, 2026, the signed CLI and helper ran these checks in GIF Monger #slack-remote on jmbp.
+
+| Check | Observed result |
+| --- | --- |
+| Replay three messages with `--since` and `--count 3` | Three posts made from Slack desktop appeared in timestamp order with `"backfill":true`. The watch exited 0 in 0.74 s. |
+| Start a thread watch after the reply was posted | The watch used the parent timestamp for both `--thread` and `--since`. With `--include-cli-posts` for the CLI fixture, it returned the matching reply with `"backfill":true` and exited 0 in 0.70 s. |
+| Restore Wi-Fi after Juan sends a message from his phone | Pending a manual run with Juan. The watch should replay the message with `"backfill":true` and emit no gap line. Unit tests cover recovery from reconnect and overflow gaps. |
+| Append lines with `--exec 'cat >> x.jsonl'` | The handler appended the three original JSON lines in order. The CLI wrote no additional stdout and exited 0 in 0.37 s. |
+| Continue after a handler exits 1 | The CLI printed `slack-remote: --exec exited 1 for ts 1796274251.854519` and ran the handlers for both remaining events. The watch exited 0 in 0.42 s. |
+| Interrupt a running handler | SIGINT reached the shell and its foreground `sleep` process. The CLI returned the `interrupted` envelope and exited 130 in under 0.01 s. |
+| Quit and restart SlackRemote.app during an inbox watch | Quitting the helper returned `helper_unavailable` and exit 10 in 0.01 s. A message was posted from Slack desktop while the helper was down. The next watch auto-launched the helper, replayed the message once with `"backfill":true`, saved its timestamp, and exited 0 in 1.05 s. |
+
+`swift build` passed. `swift test` passed 93 tests, including replay ordering, deduplication, the cap and gap line, thread filtering, per-conversation checkpoints, and handler input and environment.
