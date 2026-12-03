@@ -1,6 +1,6 @@
 # Scripting slack-remote
 
-Check the exit status before parsing stdout for commands that return a single result. On success these commands write one JSON document to stdout. `watch` streams one compact JSON object per line as events arrive. A command failure writes one JSON document to stderr. Keep the streams separate. Help and argument errors are plain text. `--version` prints a version string.
+Check the exit status before parsing stdout for commands that return a single result. On success these commands write one JSON document to stdout. `watch` streams one compact JSON object per line as events arrive. A command failure writes one JSON document to stderr. Keep the streams separate. Help, `instructions`, and argument errors are plain text. `--version` prints a version string.
 
 ```json
 {
