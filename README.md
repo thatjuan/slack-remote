@@ -59,6 +59,7 @@ If a session expires, choose **Sign In Again…** for that account in the SlackR
 
 | Command | Purpose |
 | --- | --- |
+| [`instructions`](docs/commands/instructions.md) | Print a complete usage guide for agents |
 | [`accounts`](docs/commands/accounts.md) | List, add or remove signed-in accounts |
 | [`doctor`](docs/commands/doctor.md) | Check SlackRemote.app and its Slack sessions |
 | [`whoami`](docs/commands/whoami.md) | Identify the signed-in workspace and user |
@@ -73,6 +74,8 @@ If a session expires, choose **Sign In Again…** for that account in the SlackR
 | [`reply`](docs/commands/reply.md) | Reply in a thread |
 | [`react`](docs/commands/react.md) | Add an emoji reaction |
 | [`upload`](docs/commands/upload.md) | Share a local file with a conversation or thread |
+
+Agents can run `slack-remote instructions` to learn the whole CLI in one read.
 
 See the [scripting reference](docs/scripting.md) for JSON, exit statuses and a shell example. The [release validation matrix](docs/validation/matrix.md) records tested workflows.
 
