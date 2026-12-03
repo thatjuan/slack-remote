@@ -2,6 +2,7 @@ import Foundation
 
 public enum GapReason: String, Encodable, Sendable {
     case reconnect, overflow
+    case backfillLimit = "backfill_limit"
 }
 
 public enum StreamItem: Sendable {
@@ -23,7 +24,7 @@ public struct EventSubscription: Sendable {
 struct WatchEvent: Encodable, Sendable {
     private enum Body: Sendable {
         case change(SlackEvent.Change, kind: ChannelsResult.Row.Kind?, conversationName: String?,
-                    userName: String?, fromSelf: Bool, fromCli: Bool, mentionsSelf: Bool)
+                    userName: String?, fromSelf: Bool, fromCli: Bool, mentionsSelf: Bool, backfill: Bool)
         case gap(GapReason, since: String?)
     }
 
@@ -31,12 +32,12 @@ struct WatchEvent: Encodable, Sendable {
     private let body: Body
 
     init(_ change: SlackEvent.Change, in workspace: WatchWorkspace, kind: ChannelsResult.Row.Kind?,
-         conversationName: String?, userName: String?, fromCli: Bool) {
+         conversationName: String?, userName: String?, fromCli: Bool, backfill: Bool = false) {
         team = workspace.team
         body = .change(change, kind: kind, conversationName: conversationName,
                        userName: change.isBot ? change.botName ?? userName : userName ?? change.botName,
                        fromSelf: change.user == workspace.user.rawValue, fromCli: fromCli,
-                       mentionsSelf: change.mentions(workspace.user))
+                       mentionsSelf: change.mentions(workspace.user), backfill: backfill)
     }
 
     init(team: TeamID, reason: GapReason, since: String?) {
@@ -47,7 +48,7 @@ struct WatchEvent: Encodable, Sendable {
     private enum Keys: String, CodingKey, CaseIterable {
         case type, team, conversation, conversationKind, conversationName, ts, threadTs
         case action, reaction, itemTs, user, userName, botId, subtype, text, previousText, files
-        case fromSelf, fromCli, mentionsSelf, reason, since
+        case fromSelf, fromCli, mentionsSelf, backfill, reason, since
     }
 
     func encode(to encoder: Encoder) throws {
@@ -58,7 +59,8 @@ struct WatchEvent: Encodable, Sendable {
             try fields.encode("gap", forKey: .type)
             try fields.encode(reason, forKey: .reason)
             try fields.encode(since, forKey: .since)
-        case .change(let change, let kind, let conversationName, let userName, let fromSelf, let fromCli, let mentionsSelf):
+        case .change(let change, let kind, let conversationName, let userName, let fromSelf, let fromCli,
+                     let mentionsSelf, let backfill):
             try fields.encode(change.kind.rawValue, forKey: .type)
             try fields.encode(change.conversation, forKey: .conversation)
             try fields.encode(kind, forKey: .conversationKind)
@@ -82,6 +84,7 @@ struct WatchEvent: Encodable, Sendable {
                 try fields.encode(message.botId, forKey: .botId)
                 try fields.encode(message.subtype, forKey: .subtype)
                 try fields.encode((message.files ?? []).map(FileRef.init), forKey: .files)
+                try fields.encode(backfill, forKey: .backfill)
             case .edit(_, let previousText):
                 try fields.encode(previousText, forKey: .previousText)
             case .delete, .reaction: break

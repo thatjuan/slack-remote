@@ -4,23 +4,29 @@ public struct WatchSummary: Encodable, Sendable {
     public let matched: Int
 }
 
-/// Streams live events selected by conversation scope and event filters.
+/// Streams events selected by conversation scope and event filters.
 public struct WatchRequest: RemoteOperation, Equatable {
     public static let streamsOutput = true
     public let filter: WatchFilter
+    public let since: String?
     public let count: Int?
     public let duration: Double?
 
-    public init(filter: WatchFilter, count: Int? = nil, duration: Double? = nil) {
+    public init(filter: WatchFilter, since: String? = nil, count: Int? = nil, duration: Double? = nil) {
         self.filter = filter
+        self.since = since
         self.count = count
         self.duration = duration
     }
 
     public func run(in context: OperationContext) async throws -> WatchSummary {
+        let startedAt = String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), Date().timeIntervalSince1970)
         guard let emit = context.emit else { throw RemoteError.sessionUnavailable }
         guard count.map({ $0 > 0 }) ?? true, duration.map({ $0.isFinite && $0 > 0 }) ?? true else {
             throw RemoteError.unsafeText(reason: "invalid_watch_limit")
+        }
+        if let since, filter.hasBroadScope || filter.targets.isEmpty || !SlackTimestamp.isValid(since) {
+            throw RemoteError.unsafeText(reason: "invalid_watch_since")
         }
         let matcher = try WatchFilter.Matcher(filter: filter)
         let workspaces = try await prepare(in: context)
@@ -35,12 +41,7 @@ public struct WatchRequest: RemoteOperation, Equatable {
         let summary = try await withThrowingTaskGroup(of: Void.self) { group in
             for watch in subscriptions {
                 group.addTask {
-                    for try await item in watch.subscription.items {
-                        if try await consume(item, in: watch.workspace, matching: matcher, output: output,
-                                             context: context) { return }
-                    }
-                    try Task.checkCancellation()
-                    throw RemoteError.sessionUnavailable
+                    try await consume(watch, startedAt: startedAt, matching: matcher, output: output, context: context)
                 }
             }
             if let end {
@@ -120,49 +121,107 @@ public struct WatchRequest: RemoteOperation, Equatable {
         }
     }
 
-    private func consume(_ item: StreamItem, in workspace: WatchWorkspace, matching matcher: WatchFilter.Matcher,
-                         output: WatchOutput, context: OperationContext) async throws -> Bool {
+    private func consume(_ watch: OpenWatch, startedAt: String, matching matcher: WatchFilter.Matcher,
+                         output: WatchOutput, context: OperationContext) async throws {
+        let workspace = watch.workspace
+        var checkpoints: [ConversationID: String] = [:]
+        var replayed: [ConversationID: Set<String>] = [:]
+
+        func deliver(_ change: SlackEvent.Change, backfill: Bool = false) async throws -> Bool {
+            try Task.checkCancellation()
+            let conversation = change.conversation
+            if change.kind == .message, replayed[conversation]?.contains(change.ts) == true { return false }
+            guard let event = try await makeEvent(change, in: workspace, matching: matcher,
+                                                  backfill: backfill, context: context) else { return false }
+            let stop = try await output.event(event, team: workspace.team, ts: change.ts)
+            if !filter.hasBroadScope {
+                // Edits and reactions can refer to older messages, so the checkpoint only advances.
+                checkpoints[conversation] = max(checkpoints[conversation] ?? change.ts, change.ts)
+            }
+            if backfill { replayed[conversation, default: []].insert(change.ts) }
+            return stop
+        }
+
+        func backfill(resumingFrom oldest: (ConversationID) -> String) async throws -> Bool {
+            var messages: [SlackEvent.Change] = []
+            for conversation in workspace.namedConversations.sorted(by: { $0.rawValue < $1.rawValue }) {
+                let bound = oldest(conversation)
+                let api = try await context.apiUntil(workspace.team, Date().addingTimeInterval(15))
+                let history = try await WatchHistory.load(conversation, since: bound, thread: filter.thread, using: api)
+                if history.truncated, try await output.gap(team: workspace.team, reason: .backfillLimit, since: bound) {
+                    return true
+                }
+                messages.append(contentsOf: history.messages)
+            }
+            for change in messages.sorted(by: { $0.ts < $1.ts }) {
+                if try await deliver(change, backfill: true) { return true }
+            }
+            // Keep recent IDs across consecutive gaps, including when the next history response is empty.
+            for (conversation, timestamps) in replayed where timestamps.count > WatchHistory.limit {
+                replayed[conversation] = Set(timestamps.sorted().suffix(WatchHistory.limit))
+            }
+            return false
+        }
+
+        // Subscription buffers the live items until history has been emitted.
+        if let since, try await backfill(resumingFrom: { _ in since }) { return }
+        for try await item in watch.subscription.items {
+            switch item {
+            case .gap(let reason, _):
+                if filter.hasBroadScope {
+                    if try await output.gap(team: workspace.team, reason: reason) { return }
+                } else if try await backfill(resumingFrom: { checkpoints[$0] ?? startedAt }) {
+                    return
+                }
+            case .event(.change(let change)):
+                if try await deliver(change) { return }
+            case .event:
+                break
+            }
+        }
         try Task.checkCancellation()
-        switch item {
-        case .gap(let reason, _):
-            return try await output.gap(team: workspace.team, reason: reason)
-        case .event(.change(let change)):
-            guard matcher.matchesFilters(change, viewer: workspace.user) else { return false }
-            let known = workspace.conversations[change.conversation]
-            let scoped = matcher.matchesScope(change, in: workspace, kind: known?.kind)
-            guard scoped || matcher.watchesDMs(in: workspace.team) else { return false }
+        throw RemoteError.sessionUnavailable
+    }
 
-            let destination = Destination(team: workspace.team, conversation: change.conversation)
-            let fromCli = change.kind == .reaction ? false : await context.sentMessages.contains(
-                destination, ts: change.ts, waitForInFlight: change.user == workspace.user.rawValue
-            )
-            guard matcher.allowsCliPost(fromCli) else { return false }
+    private func makeEvent(_ change: SlackEvent.Change, in workspace: WatchWorkspace, matching matcher: WatchFilter.Matcher,
+                           backfill: Bool, context: OperationContext) async throws -> WatchEvent? {
+        guard matcher.matchesFilters(change, viewer: workspace.user) else { return nil }
+        let known = workspace.conversations[change.conversation]
+        let scoped = matcher.matchesScope(change, in: workspace, kind: known?.kind)
+        guard scoped || matcher.watchesDMs(in: workspace.team) else { return nil }
 
-            let info = try await lookup {
+        let destination = Destination(team: workspace.team, conversation: change.conversation)
+        let fromCli = change.kind == .reaction ? false : await context.sentMessages.contains(
+            destination, ts: change.ts, waitForInFlight: change.user == workspace.user.rawValue
+        )
+        guard matcher.allowsCliPost(fromCli) else { return nil }
+
+        let info: ConversationDirectory.Info?
+        if backfill {
+            info = known
+        } else {
+            info = try await lookup {
                 let api = try await context.apiUntil(workspace.team, Date().addingTimeInterval(15))
                 return try await context.conversations.info(for: change.conversation, using: api)
             } ?? known
-            let kind = info?.kind ?? (change.conversation.kind == .directMessage ? .dm : nil)
-            guard scoped || matcher.matchesScope(change, in: workspace, kind: kind) else { return false }
-
-            let author = change.kind == .delete ? nil : change.user.flatMap { UserID($0) }
-            let ids = Set([author, info?.directUser].compactMap { $0 }).subtracting([workspace.user])
-            var names: [UserID: String] = [:]
-            if !ids.isEmpty {
-                names = try await lookup {
-                    let directory = await context.users(workspace.team)
-                    let api = try await context.apiUntil(workspace.team, Date().addingTimeInterval(15))
-                    return try await directory.names(for: ids, using: api)
-                } ?? [:]
-            }
-            names[workspace.user] = workspace.userName
-            let event = WatchEvent(change, in: workspace, kind: kind,
-                                   conversationName: info?.directUser.flatMap { names[$0] } ?? info?.name,
-                                   userName: author.flatMap { names[$0] }, fromCli: fromCli)
-            return try await output.event(event, team: workspace.team, ts: change.ts)
-        case .event:
-            return false
         }
+        let kind = info?.kind ?? (change.conversation.kind == .directMessage ? .dm : nil)
+        guard scoped || matcher.matchesScope(change, in: workspace, kind: kind) else { return nil }
+
+        let author = change.kind == .delete ? nil : change.user.flatMap { UserID($0) }
+        let ids = Set([author, info?.directUser].compactMap { $0 }).subtracting([workspace.user])
+        var names: [UserID: String] = [:]
+        if !ids.isEmpty {
+            names = try await lookup {
+                let directory = await context.users(workspace.team)
+                let api = try await context.apiUntil(workspace.team, Date().addingTimeInterval(15))
+                return try await directory.names(for: ids, using: api)
+            } ?? [:]
+        }
+        names[workspace.user] = workspace.userName
+        return WatchEvent(change, in: workspace, kind: kind,
+                          conversationName: info?.directUser.flatMap { names[$0] } ?? info?.name,
+                          userName: author.flatMap { names[$0] }, fromCli: fromCli, backfill: backfill)
     }
 
     /// Metadata requests can fail while a live socket is recovering from network loss.
@@ -206,10 +265,10 @@ private actor WatchOutput {
         return shouldStop
     }
 
-    func gap(team: TeamID, reason: GapReason) throws -> Bool {
+    func gap(team: TeamID, reason: GapReason, since bound: String? = nil) throws -> Bool {
         try Task.checkCancellation()
         guard !shouldStop else { return true }
-        try emit(WatchEvent(team: team, reason: reason, since: since[team]).line())
+        try emit(WatchEvent(team: team, reason: reason, since: bound ?? since[team]).line())
         return false
     }
 

@@ -138,28 +138,33 @@ public struct SlackAPI: Sendable {
         }
     }
 
-    /// Fetch only the pages needed to fill the requested limit.
+    /// Stop at the limit, or retain the last items at the limit for an oldest-first endpoint.
     public func paginate<Page: CursorPage>(_ method: String, _ params: [String: String], limit: Int,
-                                           perPage: Int = 200, as: Page.Type,
+                                           perPage: Int = 200, keepLast: Bool = false, as: Page.Type,
                                            collect: ([Page.Item], Int) async throws -> [Page.Item] = { items, _ in items }
     ) async throws -> Paged<Page.Item> {
         var items: [Page.Item] = []
         var cursor: String?
         var pages = 0
         var params = params
-        while items.count < limit {
+        while limit > 0, keepLast || items.count < limit {
             guard !Task.isCancelled else { throw RemoteError.interrupted }
             guard Date() < deadline else { return Paged(items: items, stopReason: .deadline, pages: pages) }
-            params["limit"] = String(min(max(1, perPage), limit - items.count))
+            params["limit"] = String(min(max(1, perPage), keepLast ? limit : limit - items.count))
             params["cursor"] = cursor
             let page: Page
             do { page = try await call(method, params, as: Page.self) }
             catch RemoteError.timeout { return Paged(items: items, stopReason: .deadline, pages: pages) }
             pages += 1
             let collected = try await collect(page.items, pages)
-            let remaining = limit - items.count
-            items.append(contentsOf: collected.prefix(remaining))
-            if collected.count > remaining { return Paged(items: items, stopReason: .limit, pages: pages) }
+            if keepLast {
+                items.append(contentsOf: collected)
+                if items.count > limit { items.removeFirst(items.count - limit) }
+            } else {
+                let remaining = limit - items.count
+                items.append(contentsOf: collected.prefix(remaining))
+                if collected.count > remaining { return Paged(items: items, stopReason: .limit, pages: pages) }
+            }
             guard let next = page.nextCursor, !next.isEmpty else {
                 return Paged(items: items, stopReason: .endOfList, pages: pages)
             }

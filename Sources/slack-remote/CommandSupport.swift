@@ -115,7 +115,9 @@ enum CommandSupport {
     }
 
     /// Resolves config-backed options before sending the typed operation to the helper.
-    static func call(_ command: String, timeout: Double, operation: () throws -> SlackRemoteCore.Operation) throws {
+    static func call(_ command: String, timeout: Double, onStdout: ((Data) throws -> Void)? = nil,
+                     onSignal: (@Sendable (Int32) -> Void)? = nil,
+                     operation: () throws -> SlackRemoteCore.Operation) throws {
         let request: SlackRemoteCore.Operation
         do {
             request = try operation()
@@ -123,7 +125,8 @@ enum CommandSupport {
             try Envelope.writeFailure(command, error: error)
             throw ExitCode(error.exitStatus)
         }
-        throw ExitCode(HelperClient.call(command: command, operation: request, timeout: timeout))
+        throw ExitCode(HelperClient.call(command: command, operation: request, timeout: timeout,
+                                         onStdout: onStdout, onSignal: onSignal))
     }
 
     /// Runs a local command and writes its JSON envelope to the appropriate stream.

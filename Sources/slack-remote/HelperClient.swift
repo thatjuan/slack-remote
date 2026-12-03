@@ -5,7 +5,8 @@ import SlackRemoteCore
 
 /// Sends a parsed command to SlackRemote.app and streams its reply.
 enum HelperClient {
-    static func call(command: String, operation: SlackRemoteCore.Operation, timeout: Double, file: Int32? = nil) -> Int32 {
+    static func call(command: String, operation: SlackRemoteCore.Operation, timeout: Double, file: Int32? = nil,
+                     onStdout: ((Data) throws -> Void)? = nil, onSignal: (@Sendable (Int32) -> Void)? = nil) -> Int32 {
         guard let connection = connectOrLaunch() else {
             return fail(command, error: .helperUnavailable)
         }
@@ -20,7 +21,10 @@ enum HelperClient {
         let signals = [SIGINT, SIGTERM, SIGHUP].map { number in
             signal(number, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: number, queue: queue)
-            source.setEventHandler { try? connection.send(.signal(number)) }
+            source.setEventHandler {
+                onSignal?(number)
+                try? connection.send(.signal(number))
+            }
             source.activate()
             return source
         }
@@ -32,7 +36,8 @@ enum HelperClient {
             return fail(command, error: .helperUnavailable)
         }
         queue.resume()
-        do { return try receiveResult(from: connection, command: command) }
+        do { return try receiveResult(from: connection, command: command, onStdout: onStdout) }
+        catch let error as RemoteError { return fail(command, error: error) }
         catch { return fail(command, error: .helperUnavailable) }
     }
 
@@ -58,11 +63,13 @@ enum HelperClient {
         return nil
     }
 
-    private static func receiveResult(from connection: HelperSocket, command: String) throws -> Int32 {
+    private static func receiveResult(from connection: HelperSocket, command: String,
+                                      onStdout: ((Data) throws -> Void)?) throws -> Int32 {
         while let frame = try connection.receive() {
             switch frame {
             case .stdout(let bytes):
-                try FileHandle.standardOutput.write(contentsOf: bytes)
+                if let onStdout { try onStdout(bytes) }
+                else { try FileHandle.standardOutput.write(contentsOf: bytes) }
             case .stderr(let bytes):
                 try FileHandle.standardError.write(contentsOf: bytes)
             case .exit(let status):

@@ -65,6 +65,13 @@ public enum SlackEvent: Decodable, Sendable {
             return message?.user
         }
 
+        static func history(_ message: SlackMessage, in conversation: ConversationID) -> Self {
+            let body = MessageBody(ts: message.ts, threadTs: message.threadTs, user: message.user?.rawValue,
+                                   botId: message.botId, botProfile: message.botProfile, username: message.username,
+                                   subtype: message.subtype, text: message.text, files: message.files)
+            return Change(ts: message.ts, conversation: conversation, detail: .message(body))
+        }
+
         func mentions(_ user: UserID) -> Bool {
             // Slack writes mentions with an optional label after the user ID.
             let pattern = "<@\(user.rawValue)(>|\\|[^>]*>)"
