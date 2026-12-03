@@ -1,6 +1,6 @@
 # Scripting slack-remote
 
-Check the exit status before parsing stdout. On success the CLI writes one JSON document to stdout. A command failure writes one JSON document to stderr. Keep the streams separate. Help and argument errors are plain text. `--version` prints a version string.
+Check the exit status before parsing stdout for commands that return a single result. On success these commands write one JSON document to stdout. `watch` streams one compact JSON object per line as events arrive. A command failure writes one JSON document to stderr. Keep the streams separate. Help and argument errors are plain text. `--version` prints a version string.
 
 ```json
 {
@@ -59,6 +59,14 @@ Exit status 17 means Slack may have applied a write. Use the conversation or thr
 Slack commands run in SlackRemote.app and can run concurrently. When Slack rate-limits a request, the helper retries it if the wait fits within the command's deadline.
 
 Set `SLACK_REMOTE_CONFIG` to use a private config file at a different path. The file must be owned by the current user and exclude group and other permissions. Relative paths resolve from the CLI's working directory.
+
+## Live events
+
+Read each complete stdout line from [`watch`](commands/watch.md) as a JSON object. With `--exec`, the handler receives that line on stdin. Message lines have a boolean `backfill` field that is true for history and false for live delivery.
+
+Watches scoped to named conversations replay messages after a reconnect or buffer overflow. Broader watches report `reconnect` or `overflow` gaps with the timestamp of the last event written for the workspace, or `null`. A `backfill_limit` gap means a conversation had more than 1,000 messages after the replay boundary in `since`. The replay keeps the newest 1,000 before applying filters. Gaps bypass filters and do not count toward `--count`.
+
+`watch` exits 0 when it writes `--count N` events, or when `--for` elapses and no count was requested. If time runs out before a requested count, it exits 18 and includes `"result": {"matched": k}` in the stderr envelope. Ctrl-C exits 130. `--timeout` limits setup and the first connection.
 
 ## List results
 

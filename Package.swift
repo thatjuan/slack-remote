@@ -27,7 +27,7 @@ let package = Package(
             .linkedFramework("AppKit"),
             .linkedFramework("ServiceManagement"),
         ]),
-        .testTarget(name: "SlackRemoteCoreTests", dependencies: ["SlackRemoteCore"]),
+        .testTarget(name: "SlackRemoteCoreTests", dependencies: ["SlackRemoteCore", "SlackRemoteWeb", "slack-remote"]),
         .testTarget(name: "SlackRemoteWebTests", dependencies: ["SlackRemoteWeb"]),
     ],
     swiftLanguageModes: [.v5]

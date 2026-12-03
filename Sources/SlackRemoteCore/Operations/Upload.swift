@@ -98,13 +98,16 @@ public struct UploadRequest: RemoteOperation, Equatable {
         var params = ["files": String(decoding: files, as: UTF8.self), "channel_id": conversation.rawValue]
         params["thread_ts"] = thread
         params["initial_comment"] = text
-        do { _ = try await api.call("files.completeUploadExternal", params, as: SlackAcknowledgement.self) }
-        catch RemoteError.networkUnavailable { throw RemoteError.uploadUnconfirmed }
+        return try await context.recordSent(preflight.destination) { [params] in
+            do { _ = try await api.call("files.completeUploadExternal", params, as: SlackAcknowledgement.self) }
+            catch RemoteError.networkUnavailable { throw RemoteError.uploadUnconfirmed }
 
-        let ts = try await shareTimestamp(slot.fileId, in: conversation, api: api, deadline: context.deadline)
-        if ts == nil { context.warn("share_pending") }
-        return .completed(.init(team: api.team, conversation: conversation, thread: thread, fileId: slot.fileId,
-                                fileName: fileName, size: size, ts: ts))
+            let ts = try await shareTimestamp(slot.fileId, in: conversation, api: api, deadline: context.deadline)
+            if ts == nil { context.warn("share_pending") }
+            let receipt = Receipt(team: api.team, conversation: conversation, thread: thread, fileId: slot.fileId,
+                                  fileName: fileName, size: size, ts: ts)
+            return (.completed(receipt), receipt.ts)
+        }
     }
 
     /// Checks the exact descriptor received over the socket.

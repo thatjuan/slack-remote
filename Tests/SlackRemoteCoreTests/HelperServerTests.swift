@@ -7,7 +7,7 @@ struct HelperServerTests {
     private static let version = "test-version"
 
     @Test func routesTypedCalls() throws {
-        try withServer(callHandler: { call, _, _ in
+        try withServer(callHandler: { call, _, _, _ in
             .init(stdout: Data(call.command.utf8), stderr: Data("test stderr".utf8), status: 3)
         }) { server, socket in
             try socket.send(.call(call()))
@@ -17,6 +17,30 @@ struct HelperServerTests {
             #expect(result.status == 3)
             #expect(server.lastCommand?.name == "accounts list")
             #expect(server.lastCommand?.status == 3)
+        }
+    }
+
+    @Test func sendsEachStreamingFrameBeforeExit() throws {
+        let (release, ready) = AsyncStream<Void>.makeStream()
+        let first = Data("{\"type\":\"message\"}\n".utf8)
+        let second = Data("{\"type\":\"reaction\"}\n".utf8)
+        defer { ready.finish() }
+        try withServer(callHandler: { _, _, _, emit in
+            do {
+                try emit(first)
+                try emit(second)
+                for await _ in release {}
+                return .init(status: 0)
+            } catch {
+                Issue.record("Streaming failed: \(error)")
+                return .init(status: 1)
+            }
+        }) { _, socket in
+            try socket.send(.call(call()))
+            #expect(try socket.receive() == .stdout(first))
+            #expect(try socket.receive() == .stdout(second))
+            ready.finish()
+            #expect(try socket.receive() == .exit(0))
         }
     }
 
@@ -36,10 +60,11 @@ struct HelperServerTests {
     @Test(arguments: [SIGINT, SIGTERM, SIGHUP])
     func cancelsCallAndReturnsInterrupted(_ signal: Int32) throws {
         let cancelled = DispatchSemaphore(value: 0)
-        try withServer(callHandler: { _, _, cancellation in
+        try withServer(callHandler: { _, _, cancellation, emit in
             do { try await Task.sleep(for: .seconds(30)) }
             catch {
                 #expect(cancellation.signal == signal)
+                #expect(throws: RemoteError.interrupted) { try emit(Data([0x0a])) }
                 cancelled.signal()
             }
             return .init(status: 1)
@@ -62,7 +87,7 @@ struct HelperServerTests {
     }
 
     private func withServer(
-        callHandler: @escaping HelperServer.CallHandler = { _, _, _ in .init(status: 0) },
+        callHandler: @escaping HelperServer.CallHandler = { _, _, _, _ in .init(status: 0) },
         _ work: (HelperServer, HelperSocket) throws -> Void
     ) throws {
         let files = FileManager.default
