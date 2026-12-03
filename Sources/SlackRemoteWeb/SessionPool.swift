@@ -17,6 +17,7 @@ public final class SessionPool {
 
     public var records: [AccountRecord] { file.accounts }
     public var onChange: (() -> Void)?
+    var onRemoval: (([TeamID]) -> Void)?
 
     /// Reconcile once before sign-in can create a profile of its own.
     public func start() async throws {
@@ -67,10 +68,11 @@ public final class SessionPool {
 
     /// Persist removal first so a failed save leaves the account and its session intact.
     public func remove(_ id: AccountID) async throws {
-        guard records.contains(where: { $0.id == id }) else { return }
+        guard let record = records.first(where: { $0.id == id }) else { return }
         var next = file
         next.accounts.removeAll { $0.id == id }
         try persist(next)
+        onRemoval?(record.teams.map(\.id))
         sessions.removeValue(forKey: id)?.close()
         try await Self.removeStore(id.rawValue)
     }

@@ -203,11 +203,14 @@ private func postMessage(target: WriteTarget, text: String, allowBroadcast: Bool
         params["thread_ts"] = thread.ts
         params["reply_broadcast"] = String(thread.broadcast)
     }
-    let response: PostedMessage
-    do { response = try await preflight.api.call("chat.postMessage", params) }
-    catch RemoteError.networkUnavailable { throw RemoteError.sendUnconfirmed }
-    return .completed(.init(team: destination.team, conversation: destination.conversation,
-                            thread: thread?.ts, ts: response.ts))
+    return try await context.recordSent(destination) { [params] in
+        let response: PostedMessage
+        do { response = try await preflight.api.call("chat.postMessage", params) }
+        catch RemoteError.networkUnavailable { throw RemoteError.sendUnconfirmed }
+        let receipt = MessageReceipt(team: destination.team, conversation: destination.conversation,
+                                     thread: thread?.ts, ts: response.ts)
+        return (.completed(receipt), receipt.ts)
+    }
 }
 
 /// Adds an emoji by message timestamp, including messages within threads.

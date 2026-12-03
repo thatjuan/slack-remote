@@ -71,7 +71,15 @@ func makeNativePostRequest(url: URL, form: [String: String], cookies: [HTTPCooki
 
 /// Accept only HTTPS destinations on Slack's own domains.
 func slackHTTPSURL(_ string: String) -> URL? {
-    guard let url = URL(string: string), url.scheme == "https", url.user == nil, url.password == nil,
+    slackURL(string, scheme: "https")
+}
+
+func slackWSSURL(_ string: String) -> URL? {
+    slackURL(string, scheme: "wss")
+}
+
+private func slackURL(_ string: String, scheme: String) -> URL? {
+    guard let url = URL(string: string), url.scheme == scheme, url.user == nil, url.password == nil,
           let host = url.host?.lowercased(), host == "slack.com" || host.hasSuffix(".slack.com") else { return nil }
     return url
 }

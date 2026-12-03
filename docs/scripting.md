@@ -1,6 +1,6 @@
 # Scripting slack-remote
 
-Check the exit status before parsing stdout. On success the CLI writes one JSON document to stdout. A command failure writes one JSON document to stderr. Keep the streams separate. Help and argument errors are plain text. `--version` prints a version string.
+Check the exit status before parsing stdout for commands that return a single result. On success these commands write one JSON document to stdout. `watch` streams one compact JSON object per line as events arrive. A command failure writes one JSON document to stderr. Keep the streams separate. Help and argument errors are plain text. `--version` prints a version string.
 
 ```json
 {
@@ -59,6 +59,12 @@ Exit status 17 means Slack may have applied a write. Use the conversation or thr
 Slack commands run in SlackRemote.app and can run concurrently. When Slack rate-limits a request, the helper retries it if the wait fits within the command's deadline.
 
 Set `SLACK_REMOTE_CONFIG` to use a private config file at a different path. The file must be owned by the current user and exclude group and other permissions. Relative paths resolve from the CLI's working directory.
+
+## Live events
+
+Read each complete stdout line from [`watch`](commands/watch.md) as a JSON object. A `gap` line means the connection reconnected or the event buffer overflowed. Its `since` field holds the timestamp of the last event written for that workspace, or `null`. Gaps bypass filters and do not count toward `--count`.
+
+`watch` exits 0 when it writes `--count N` events, or when `--for` elapses and no count was requested. If time runs out before a requested count, it exits 18 and includes `"result": {"matched": k}` in the stderr envelope. Ctrl-C exits 130. `--timeout` limits setup and the first connection.
 
 ## List results
 

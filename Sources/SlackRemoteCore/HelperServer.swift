@@ -12,7 +12,9 @@ public final class CancellationSignal: Sendable {
 }
 
 public final class HelperServer: @unchecked Sendable {
-    public typealias CallHandler = @Sendable (HelperProtocol.Call, FileHandle?, CancellationSignal) async -> Reply
+    public typealias CallHandler = @Sendable (
+        HelperProtocol.Call, FileHandle?, CancellationSignal, @escaping @Sendable (Data) throws -> Void
+    ) async -> Reply
 
     public struct Reply: Sendable {
         public let stdout: Data
@@ -154,9 +156,12 @@ public final class HelperServer: @unchecked Sendable {
                     done.signal()
                 }
             }
-            let task = Task {
-                complete(await callHandler(call, file, cancellation))
+            let emit: @Sendable (Data) throws -> Void = { data in
+                try connection.send(.stdout(data)) {
+                    guard result.withLock({ $0 == nil }) else { throw RemoteError.interrupted }
+                }
             }
+            let task = Task { complete(await callHandler(call, file, cancellation, emit)) }
             DispatchQueue.global(qos: .userInitiated).async {
                 // This queue owns reads after the initial call. Disconnecting unblocks it.
                 defer { task.cancel() }
@@ -166,16 +171,18 @@ public final class HelperServer: @unchecked Sendable {
                     let error = RemoteError.interrupted
                     let bytes = try? Envelope.failure(call.command, error: error, result: nil as Bool?)
                     complete(Reply(stderr: bytes ?? Data(), status: error.exitStatus))
-                    break
+                    return
                 }
+                connection.disconnect()
+                complete(Reply(status: RemoteError.interrupted.exitStatus))
             }
             done.wait()
             guard let response = result.withLock({ $0 }) else { return }
             lock.withLock {
                 last = LastCommand(name: call.command, status: response.status, time: Date())
             }
-            try connection.send(.stdout(response.stdout))
-            try connection.send(.stderr(response.stderr))
+            if !response.stdout.isEmpty { try connection.send(.stdout(response.stdout)) }
+            if !response.stderr.isEmpty { try connection.send(.stderr(response.stderr)) }
             try connection.send(.exit(response.status))
         } catch {}
     }
