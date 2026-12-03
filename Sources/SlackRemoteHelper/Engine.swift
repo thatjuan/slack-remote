@@ -8,14 +8,31 @@ import SlackRemoteWeb
 final class Engine {
     private let pool: SessionPool?
     private let startup: Task<Void, Error>
+    private let eventHub: EventHub?
+    private let conversations = ConversationDirectory()
+    private let sentMessages = SentMessages()
     private var accountUI: AccountUI?
     private var userDirectories: [TeamID: UserDirectory] = [:]
     private var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 
     init(pool: SessionPool?) {
         self.pool = pool
+        eventHub = pool.map { pool in
+            EventHub(pool: pool) { team in
+                let api = try await Self.api(for: team, until: Date().addingTimeInterval(15), pool: pool)
+                let ticket: RTMTicket = try await api.call("rtm.connect", [
+                    "batch_presence_aware": "1", "presence_sub": "false",
+                ])
+                guard let url = URL(string: ticket.url) else {
+                    throw RemoteError.slackAPI(method: "rtm.connect", error: "invalid_response")
+                }
+                return url
+            }
+        }
         startup = Task { try await pool?.start() }
     }
+
+    private struct RTMTicket: Decodable { let url: String }
 
     func useMenu(_ menu: StatusMenu) {
         accountUI = AccountUI(
@@ -34,9 +51,13 @@ final class Engine {
         try await startup.value
     }
 
-    func perform(_ call: HelperProtocol.Call, file: FileHandle?) async -> HelperServer.Reply {
-        let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "slack-remote \(call.command)")
-        defer { ProcessInfo.processInfo.endActivity(activity) }
+    func perform(_ call: HelperProtocol.Call, file: FileHandle?,
+                 emit: @escaping @Sendable (Data) throws -> Void) async -> HelperServer.Reply {
+        let operation = call.operation.body
+        let activity = type(of: operation).streamsOutput ? nil : ProcessInfo.processInfo.beginActivity(
+            options: .userInitiated, reason: "slack-remote \(call.command)"
+        )
+        defer { if let activity { ProcessInfo.processInfo.endActivity(activity) } }
         let deadline = Date().addingTimeInterval(call.timeout)
         let warnings = OSAllocatedUnfairLock(initialState: [String]())
         do {
@@ -60,24 +81,34 @@ final class Engine {
                 },
                 helperVersion: version,
                 accounts: { await pool.records },
-                api: { team in
-                    let selection = try await AccountSelection.resolve(team, in: pool.records)
-                    let transport = await WebTransport(pool: pool, accountID: selection.account.id)
-                    let workspace = selection.team
-                    return SlackAPI(team: workspace.id, user: workspace.user, deadline: deadline, makeTransport: {
-                        SessionRefreshingTransport(base: transport, teamName: workspace.name, deadline: deadline,
-                                                   refresh: { await transport.refresh(for: workspace.id) },
-                                                   signOut: { try await transport.markSignedOut(team: workspace.id) })
-                    })
-                },
+                api: { team in try await Self.api(for: team, until: deadline, pool: pool) },
+                apiUntil: { team, until in try await Self.api(for: team, until: until, pool: pool) },
                 users: { team in await self.users(team) },
+                conversations: conversations,
+                watch: { [eventHub] team in
+                    guard let eventHub else { throw RemoteError.sessionUnavailable }
+                    return try await eventHub.subscribe(team)
+                },
+                emit: emit,
+                sentMessages: sentMessages,
                 ui: accountUI,
                 warn: { warning in warnings.withLock { $0.append(warning) } }
             )
-            return await perform(call.operation.body, command: call.command, context: context, warnings: warnings)
+            return await perform(operation, command: call.command, context: context, warnings: warnings)
         } catch {
             return failure(call.command, error: remoteError(error), result: nil as Bool?)
         }
+    }
+
+    private static func api(for team: TeamID?, until deadline: Date, pool: SessionPool) throws -> SlackAPI {
+        let selection = try AccountSelection.resolve(team, in: pool.records)
+        let transport = WebTransport(pool: pool, accountID: selection.account.id)
+        let workspace = selection.team
+        return SlackAPI(team: workspace.id, user: workspace.user, deadline: deadline, makeTransport: {
+            SessionRefreshingTransport(base: transport, teamName: workspace.name, deadline: deadline,
+                                       refresh: { await transport.refresh(for: workspace.id) },
+                                       signOut: { try await transport.markSignedOut(team: workspace.id) })
+        })
     }
 
     private func users(_ team: TeamID) -> UserDirectory {
@@ -92,6 +123,7 @@ final class Engine {
         do {
             let result = try await op.run(in: context)
             try Task.checkCancellation()
+            if Op.streamsOutput { return .init(status: 0) }
             return .init(stdout: try Envelope.success(command, result: result, warnings: warnings.withLock { $0 }),
                          status: 0)
         } catch let error as OperationFailure<Op.Output> {

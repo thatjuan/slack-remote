@@ -21,7 +21,9 @@ MainActor.assumeIsolated {
         installMainMenu()
         let pool = (try? AccountStore.load()).map { SessionPool(file: $0) }
         let engine = Engine(pool: pool)
-        if let server = try? HelperServer(callHandler: { call, file, _ in await engine.perform(call, file: file) }) {
+        if let server = try? HelperServer(callHandler: { call, file, _, emit in
+            await engine.perform(call, file: file, emit: emit)
+        }) {
             let statusMenu = StatusMenu(server: server, pool: pool, engine: engine)
             engine.useMenu(statusMenu)
             withExtendedLifetime(statusMenu) { app.run() }

@@ -66,8 +66,13 @@ public final class HelperSocket: @unchecked Sendable {
     }
 
     public func send(_ frame: HelperProtocol.Frame, passing file: Int32? = nil) throws {
+        try send(frame, passing: file, check: {})
+    }
+
+    func send(_ frame: HelperProtocol.Frame, passing file: Int32? = nil, check: () throws -> Void) throws {
         let data = try HelperProtocol.encode(frame)
         try writeLock.withLock {
+            try check()
             try data.withUnsafeBytes { bytes in
                 // The control message is sent once. A short write leaves ordinary frame bytes.
                 let firstWrite = try file.map { try sendRights($0, with: bytes) } ?? 0

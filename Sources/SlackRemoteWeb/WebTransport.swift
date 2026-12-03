@@ -44,6 +44,27 @@ public struct WebTransport: SlackTransport {
         }
     }
 
+    public func webSocketRequest(for team: TeamID, url: URL) async throws -> URLRequest {
+        guard let url = slackWSSURL(url.absoluteString), let host = url.host?.lowercased() else {
+            throw RemoteError.slackAPI(method: "rtm.connect", error: "invalid_response")
+        }
+        do {
+            let (_, session) = try resolve(team)
+            guard let store = session.dataStore else { throw RemoteError.sessionUnavailable }
+            let cookies = await slackCookies(in: store, for: url, host: host)
+            let (_, current) = try resolve(team)
+            guard current === session else { throw RemoteError.sessionUnavailable }
+            var request = URLRequest(url: url)
+            request.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(with: cookies)
+            request.setValue(SafariUserAgent.current, forHTTPHeaderField: "User-Agent")
+            request.setValue(SafariUserAgent.acceptLanguage(Locale.preferredLanguages), forHTTPHeaderField: "Accept-Language")
+            request.setValue("https://app.slack.com", forHTTPHeaderField: "Origin")
+            return request
+        } catch TransportFailure.notSent {
+            throw RemoteError.sessionUnavailable
+        }
+    }
+
     /// Reload the client's document so Slack can recover the team's session.
     public func refresh(for team: TeamID) async -> Bool {
         guard let (_, session) = try? resolve(team) else { return false }

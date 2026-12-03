@@ -3,7 +3,12 @@ import Foundation
 /// One CLI command's typed request, executed in the helper.
 public protocol RemoteOperation: Codable, Sendable {
     associatedtype Output: Encodable & Sendable
+    static var streamsOutput: Bool { get }
     func run(in context: OperationContext) async throws -> Output
+}
+
+public extension RemoteOperation {
+    static var streamsOutput: Bool { false }
 }
 
 public enum Operation: Codable, Equatable, Sendable {
@@ -21,6 +26,7 @@ public enum Operation: Codable, Equatable, Sendable {
     case reply(ReplyRequest)
     case react(ReactRequest)
     case upload(UploadRequest)
+    case watch(WatchRequest)
 
     public var body: any RemoteOperation {
         switch self {
@@ -38,6 +44,7 @@ public enum Operation: Codable, Equatable, Sendable {
         case .reply(let request): return request
         case .react(let request): return request
         case .upload(let request): return request
+        case .watch(let request): return request
         }
     }
 }
@@ -74,6 +81,11 @@ public struct OperationContext: Sendable {
     public let helperVersion: String
     public let accounts: @Sendable () async -> [AccountRecord]
     public let api: @Sendable (TeamID?) async throws -> SlackAPI
+    public let apiUntil: @Sendable (TeamID?, Date) async throws -> SlackAPI
+    public let emit: (@Sendable (Data) throws -> Void)?
+    let watch: @Sendable (TeamID) async throws -> EventSubscription
+    let conversations: ConversationDirectory
+    let sentMessages: SentMessages
     private let userDirectory: @Sendable (TeamID) async -> UserDirectory
     public let ui: AccountUI
     public let warn: @Sendable (String) -> Void
@@ -81,7 +93,14 @@ public struct OperationContext: Sendable {
     public init(deadline: Date, config: Config?, file: FileHandle? = nil, upload: FileUpload? = nil, helperVersion: String,
                 accounts: @escaping @Sendable () async -> [AccountRecord],
                 api: @escaping @Sendable (TeamID?) async throws -> SlackAPI,
+                apiUntil: (@Sendable (TeamID?, Date) async throws -> SlackAPI)? = nil,
                 users: @escaping @Sendable (TeamID) async -> UserDirectory = { _ in UserDirectory() },
+                conversations: ConversationDirectory = ConversationDirectory(),
+                watch: @escaping @Sendable (TeamID) async throws -> EventSubscription = { _ in
+                    throw RemoteError.sessionUnavailable
+                },
+                emit: (@Sendable (Data) throws -> Void)? = nil,
+                sentMessages: SentMessages = SentMessages(),
                 ui: AccountUI,
                 warn: @escaping @Sendable (String) -> Void) {
         self.deadline = deadline
@@ -91,6 +110,11 @@ public struct OperationContext: Sendable {
         self.helperVersion = helperVersion
         self.accounts = accounts
         self.api = api
+        self.apiUntil = apiUntil ?? { team, _ in try await api(team) }
+        self.conversations = conversations
+        self.watch = watch
+        self.emit = emit
+        self.sentMessages = sentMessages
         self.userDirectory = users
         self.ui = ui
         self.warn = warn
@@ -99,5 +123,11 @@ public struct OperationContext: Sendable {
     /// The helper's shared name cache for this workspace.
     public func users(_ team: TeamID) async -> UserDirectory {
         await userDirectory(team)
+    }
+
+    /// Tracks a pending CLI write until the receipt supplies its message timestamp.
+    func recordSent<Result: Sendable>(_ destination: Destination,
+                                      _ post: @Sendable () async throws -> (Result, String?)) async rethrows -> Result {
+        try await sentMessages.track(destination, post)
     }
 }

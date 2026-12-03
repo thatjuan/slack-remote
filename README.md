@@ -64,6 +64,7 @@ If a session expires, choose **Sign In Again…** for that account in the SlackR
 | [`whoami`](docs/commands/whoami.md) | Identify the signed-in workspace and user |
 | [`dest`](docs/commands/dest.md) | Save or list named destinations |
 | [`read`](docs/commands/read.md) | Read conversation history or a thread |
+| [`watch`](docs/commands/watch.md) | Stream matching Slack events as JSON Lines |
 | [`channels`](docs/commands/channels.md) | List channel memberships, DMs or public channels |
 | [`members`](docs/commands/members.md) | List members of a conversation |
 | [`people`](docs/commands/people.md) | List people in a workspace |
