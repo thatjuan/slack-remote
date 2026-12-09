@@ -88,4 +88,67 @@ struct SearchTests {
         }
         #expect(await fixtures.transport.requests.count == 1)
     }
+
+    @Test func dropsBlockedMessagesAndFilesSilentlyAndDeniesBlockedChannelFilter() async throws {
+        let blocked = ConversationID("C00000002")!
+        let allowed = ConversationID("C00000001")!
+        let policy = AccessPolicy(workspaces: [
+            ReadCommandFixtures.team: .init(access: .full, conversations: [blocked: .init(access: .blocked)]),
+        ])
+
+        // Explicit --channel on a blocked conversation fails up front before calling Slack.
+        let deniedFixtures = ReadCommandFixtures()
+        await #expect(throws: RemoteError.policyDenied(reason: .conversationBlocked, team: ReadCommandFixtures.team,
+                                                       conversation: blocked)) {
+            _ = try await SearchRequest(query: "secret", channel: blocked).run(in: deniedFixtures.context(policy: policy))
+        }
+        #expect(await deniedFixtures.transport.requests.isEmpty)
+
+        // Message search silently drops rows in blocked conversations with no filtered warning.
+        let messageFixtures = ReadCommandFixtures(
+            """
+            {"ok":true,"messages":{"total":2,"paging":{"count":50,"page":1,"pages":1,"total":2},"matches":[
+              {"ts":"1700000000.000100","channel":{"id":"C00000002","name":"hr-private"},"user":"U00000001",
+               "text":"secret","permalink":"https://example.slack.com/archives/C00000002/p1700000000000100"},
+              {"ts":"1700000000.000200","channel":{"id":"C00000001","name":"eng"},"user":"U00000001",
+               "text":"secret","permalink":"https://example.slack.com/archives/C00000001/p1700000000000200"}
+            ]}}
+            """,
+            #"{"ok":true,"user":{"id":"U00000001","name":"viewer","profile":{"display_name":"Viewer"}}}"#)
+        let messageWarnings = OSAllocatedUnfairLock(initialState: [String]())
+        let messageResult = try await SearchRequest(query: "secret").run(in: messageFixtures.context(policy: policy) {
+            warning in messageWarnings.withLock { $0.append(warning) }
+        })
+        #expect(messageResult.total == 2)
+        #expect(messageResult.results.count == 1)
+        #expect(messageWarnings.withLock { $0 }.isEmpty)
+        if case .message(let match) = messageResult.results.first {
+            #expect(match.conversation == allowed)
+        } else {
+            Issue.record("Expected one allowed message match")
+        }
+
+        // File search silently drops files shared into any blocked conversation (via SlackFile.isIn).
+        let fileFixtures = ReadCommandFixtures(
+            """
+            {"ok":true,"files":{"total":2,"paging":{"count":50,"page":1,"pages":1,"total":2},"matches":[
+              {"id":"F00000001","name":"secret.pdf","channels":["C00000001","C00000002"],
+               "permalink":"https://example.slack.com/files/F00000001"},
+              {"id":"F00000002","name":"public.pdf","channels":["C00000001"],
+               "permalink":"https://example.slack.com/files/F00000002"}
+            ]}}
+            """)
+        let fileWarnings = OSAllocatedUnfairLock(initialState: [String]())
+        let fileResult = try await SearchRequest(query: "pdf", type: .files).run(in: fileFixtures.context(policy: policy) {
+            warning in fileWarnings.withLock { $0.append(warning) }
+        })
+        #expect(fileResult.total == 2)
+        #expect(fileResult.results.count == 1)
+        #expect(fileWarnings.withLock { $0 }.isEmpty)
+        if case .file(let match) = fileResult.results.first {
+            #expect(match.id == "F00000002")
+        } else {
+            Issue.record("Expected one allowed file match")
+        }
+    }
 }

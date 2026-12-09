@@ -1,4 +1,5 @@
 import Foundation
+import os
 @testable import SlackRemoteCore
 import Testing
 
@@ -176,5 +177,62 @@ struct WatchTests {
                                    conversationName: "ops", userName: nil, fromCli: false)
             #expect(String(decoding: try event.line(), as: UTF8.self) == expected + "\n")
         }
+    }
+
+    @Test func dropsEventsInBlockedConversationsAndDeniesBlockedTargets() async throws {
+        let allowed = channel
+        let blocked = ConversationID("C099999999")!
+        let livePolicy = OSAllocatedUnfairLock(initialState: AccessPolicy(workspaces: [
+            team: .init(access: .full, conversations: [blocked: .init(access: .blocked)]),
+        ]))
+        let deadline = Date().addingTimeInterval(10)
+        let transport = SlackAPITests.StubTransport([
+            .success(.init(status: 200, body: Data(
+                #"{"ok":true,"channel":{"id":"\#(allowed.rawValue)","name":"ops","is_channel":true}}"#.utf8
+            ))),
+        ])
+        let api = SlackAPI(team: team, user: viewer, transport: transport, deadline: deadline)
+        let record = AccountRecord(id: AccountID(), teams: [
+            .init(id: team, name: "Acme", url: URL(string: "https://acme.slack.com")!, user: viewer, userName: "Juan"),
+        ], state: .active, addedAt: Date())
+
+        // Explicit target in a blocked conversation fails during prepare before calling Slack.
+        let blockedTarget = WatchFilter(targets: [.explicit(Destination(team: team, conversation: blocked))])
+        let deniedContext = OperationContext(deadline: deadline, config: nil, helperVersion: "test",
+                                             accounts: { [record] }, policy: { livePolicy.withLock { $0 } },
+                                             api: { _ in api }, emit: { _ in },
+                                             ui: .init(add: { _, _ in nil }, remove: { _ in }), warn: { _ in })
+        await #expect(throws: RemoteError.policyDenied(reason: .conversationBlocked, team: team,
+                                                       conversation: blocked)) {
+            _ = try await WatchRequest(filter: blockedTarget, count: 1, duration: 2).run(in: deniedContext)
+        }
+        #expect(await transport.requests.isEmpty)
+
+        // Broad watch drops events in blocked conversations and emits only allowed ones.
+        let (items, source) = AsyncThrowingStream<StreamItem, Error>.makeStream()
+        let lines = OSAllocatedUnfairLock(initialState: [String]())
+        let blockedEvent = #"{"type":"message","channel":"\#(blocked.rawValue)","user":"\#(viewer.rawValue)","ts":"1700000000.000001","text":"secret"}"#
+        let allowedEvent = #"{"type":"message","channel":"\#(allowed.rawValue)","user":"\#(viewer.rawValue)","ts":"1700000000.000002","text":"visible"}"#
+        let context = OperationContext(
+            deadline: deadline, config: nil, helperVersion: "test",
+            accounts: { [record] },
+            policy: { livePolicy.withLock { $0 } },
+            api: { _ in api },
+            watch: { _ in
+                source.yield(.event(SlackEvent.decode(Data(blockedEvent.utf8))!))
+                source.yield(.event(SlackEvent.decode(Data(allowedEvent.utf8))!))
+                return EventSubscription(items: items, cancel: { source.finish() })
+            },
+            emit: { bytes in lines.withLock { $0.append(String(decoding: bytes, as: UTF8.self)) } },
+            ui: .init(add: { _, _ in nil }, remove: { _ in }),
+            warn: { _ in }
+        )
+
+        let summary = try await WatchRequest(filter: .init(all: true), count: 1, duration: 2).run(in: context)
+        #expect(summary.matched == 1)
+        let emitted = lines.withLock { $0 }
+        #expect(emitted.count == 1)
+        #expect(emitted[0].contains(allowed.rawValue))
+        #expect(!emitted[0].contains(blocked.rawValue))
     }
 }

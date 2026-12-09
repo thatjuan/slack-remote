@@ -35,6 +35,9 @@ public struct SearchRequest: RemoteOperation, Equatable {
 
     public func run(in context: OperationContext) async throws -> SearchResult {
         let api = try await context.api(team)
+        if let channel {
+            try context.policy().check(.read, team: api.team, conversation: channel)
+        }
         let query = try await expandedQuery(using: api)
         let params = ["query": query, "sort": sort.rawValue, "sort_dir": "desc", "highlight": "false"]
         let directory = await context.users(api.team)
@@ -43,6 +46,8 @@ public struct SearchRequest: RemoteOperation, Equatable {
         case .messages:
             let page = try await collect(params: params, context: context, fetch: { params in
                 try await api.call("search.messages", params, as: MessagePage.self).messages
+            }, isHidden: { match in
+                context.policy().isBlocked(match.channel.id, in: api.team)
             }, accept: { match in
                 (channel == nil || match.channel.id == channel) && (!fromMe || match.user == api.user)
             })
@@ -53,6 +58,10 @@ public struct SearchRequest: RemoteOperation, Equatable {
         case .files:
             let page = try await collect(params: params, context: context, fetch: { params in
                 try await api.call("search.files", params, as: FilePage.self).files
+            }, isHidden: { match in
+                let policy = context.policy()
+                return policy.isLocked(api.team) ||
+                    policy.blockedConversations(in: api.team).contains { match.isIn($0) }
             }, accept: { match in
                 (channel.map { match.isIn($0) } ?? true) && (!fromMe || match.user == api.user)
             })
@@ -95,10 +104,12 @@ public struct SearchRequest: RemoteOperation, Equatable {
         var complete: Bool { stopReason == .endOfList }
     }
 
-    /// Apply post-filters before counting matches toward the caller's limit.
+    /// Apply policy hiding and post-filters before counting matches toward the caller's limit.
     private func collect<Match: Decodable>(
         params: [String: String], context: OperationContext,
-        fetch: ([String: String]) async throws -> SlackSearchPage<Match>, accept: (Match) -> Bool
+        fetch: ([String: String]) async throws -> SlackSearchPage<Match>,
+        isHidden: (Match) -> Bool,
+        accept: (Match) -> Bool
     ) async throws -> Matches<Match> {
         var result = Matches<Match>()
         var filtered = 0
@@ -116,8 +127,10 @@ public struct SearchRequest: RemoteOperation, Equatable {
             }
             result.pages += 1
             result.total = page.total
-            let accepted = page.matches.filter(accept)
-            filtered += page.matches.count - accepted.count
+            // Blocked rows are dropped silently without contributing to the filtered warning count.
+            let visible = page.matches.filter { !isHidden($0) }
+            let accepted = visible.filter(accept)
+            filtered += visible.count - accepted.count
             let remaining = limit - result.items.count
             result.items.append(contentsOf: accepted.prefix(remaining))
             if accepted.count > remaining { break }

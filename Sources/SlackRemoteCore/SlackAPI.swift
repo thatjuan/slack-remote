@@ -58,21 +58,53 @@ public struct Paged<Item: Sendable>: Sendable {
 
 /// A Slack API client bound to a workspace, its signed-in user and the command deadline.
 public struct SlackAPI: Sendable {
+    /// Checks an API call before any transport work runs.
+    public typealias Gate = @Sendable (_ method: String, _ params: [String: String]) throws -> Void
+
+    /// Slack API methods classified as reads; any method not in this set is treated as a write.
+    public static let readMethods: Set<String> = [
+        "auth.test",
+        "conversations.history",
+        "conversations.replies",
+        "conversations.info",
+        "conversations.list",
+        "conversations.members",
+        "conversations.open",
+        "users.conversations",
+        "users.info",
+        "users.list",
+        "search.messages",
+        "search.files",
+        "files.info",
+        "rtm.connect",
+    ]
+
+    /// Builds a gate that evaluates the current access policy before every API call.
+    public static func policyGate(team: TeamID, policy: @escaping @Sendable () -> AccessPolicy) -> Gate {
+        { method, params in
+            let action: AccessPolicy.Action = readMethods.contains(method) ? .read : .write
+            let conversation = (params["channel"] ?? params["channel_id"]).flatMap { ConversationID($0) }
+            try policy().check(action, team: team, conversation: conversation)
+        }
+    }
+
     public let team: TeamID
     public let user: UserID
     private let deadline: Date
+    private let gate: Gate?
     private let makeTransport: @Sendable () -> any SlackTransport
 
-    public init(team: TeamID, user: UserID, transport: any SlackTransport, deadline: Date) {
-        self.init(team: team, user: user, deadline: deadline, makeTransport: { transport })
+    public init(team: TeamID, user: UserID, transport: any SlackTransport, deadline: Date, gate: Gate? = nil) {
+        self.init(team: team, user: user, deadline: deadline, gate: gate, makeTransport: { transport })
     }
 
     /// Give each API call its own transport state across retries.
-    public init(team: TeamID, user: UserID, deadline: Date,
+    public init(team: TeamID, user: UserID, deadline: Date, gate: Gate? = nil,
                 makeTransport: @escaping @Sendable () -> any SlackTransport) {
         self.team = team
         self.user = user
         self.deadline = deadline
+        self.gate = gate
         self.makeTransport = makeTransport
     }
 
@@ -84,10 +116,12 @@ public struct SlackAPI: Sendable {
 
     public func call<Response: Decodable>(_ method: String, _ params: [String: String] = [:],
                                          as: Response.Type = Response.self) async throws -> Response {
+        try gate?(method, params)
         let transport = makeTransport()
         while true {
             guard !Task.isCancelled else { throw RemoteError.interrupted }
             guard Date() < deadline else { throw RemoteError.timeout }
+            try gate?(method, params)
 
             let response: TransportResponse
             do {

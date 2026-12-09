@@ -20,11 +20,12 @@ struct ReadCommandFixtures {
         directory = UserDirectory(api: api)
     }
 
-    func context(warn: @escaping @Sendable (String) -> Void = { _ in }) -> OperationContext {
+    func context(policy: AccessPolicy = AccessPolicy(),
+                 warn: @escaping @Sendable (String) -> Void = { _ in }) -> OperationContext {
         OperationContext(deadline: deadline, config: nil, helperVersion: "2.0.0", accounts: {
             [.init(id: AccountID(), teams: [.init(id: Self.team, name: "Example", url: URL(string: "https://example.slack.com")!,
                                  user: Self.viewer, userName: "Viewer")], state: .active, addedAt: Date())]
-        }, api: { _ in api }, users: { _ in directory },
+        }, policy: { policy }, api: { _ in api }, users: { _ in directory },
         ui: .init(add: { _, _ in nil }, remove: { _ in }), warn: warn)
     }
 }

@@ -73,6 +73,7 @@ struct InstructionsTests {
             .accountSignedOut(team: "Example Workspace"), .sessionExpired, .sessionUnavailable, .networkUnavailable,
             .rateLimited(retryAfter: 30), .messageNotFound, .slackAPI(method: "test", error: "test"),
             .helperUnavailable, .signInCancelled,
+            .policyDenied(reason: .workspaceLocked, team: TeamID("T0123ABCD")!, conversation: nil),
         ]
 
         for error in errors {

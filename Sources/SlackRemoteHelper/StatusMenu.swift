@@ -7,17 +7,32 @@ import SlackRemoteWeb
 final class StatusMenu: NSObject, NSMenuDelegate {
     static let hasLaunchedKey = "hasLaunched"
 
+    private final class WorkspaceAccessChoice: NSObject {
+        let team: TeamID
+        let access: AccessPolicy.WorkspaceAccess
+
+        init(team: TeamID, access: AccessPolicy.WorkspaceAccess) {
+            self.team = team
+            self.access = access
+        }
+    }
+
     private let server: HelperServer
     private var pool: SessionPool?
+    private let settings: SettingsStore?
+    private let engine: Engine
     private var isReady = false
     private var signIn: SignInWindowController?
+    private var settingsWindow: SettingsWindowController?
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let login = SMAppService.mainApp
     private let menu = NSMenu()
 
-    init(server: HelperServer, pool: SessionPool?, engine: Engine) {
+    init(server: HelperServer, pool: SessionPool?, settings: SettingsStore?, engine: Engine) {
         self.server = server
         self.pool = pool
+        self.settings = settings
+        self.engine = engine
         super.init()
         statusItem.button?.image = NSImage(systemSymbolName: "bubble.left.and.text.bubble.right",
                                             accessibilityDescription: "SlackRemote")
@@ -32,6 +47,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         rebuild()
         pool?.onChange = { [weak self] in self?.rebuild() }
+        settings?.onChange = { [weak self] in self?.rebuild() }
         Task { [weak self] in
             do {
                 try await engine.waitUntilReady()
@@ -50,8 +66,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     private func rebuild() {
+        settingsWindow?.reloadWorkspaces(from: pool?.records ?? [])
         menu.removeAllItems()
         menu.autoenablesItems = false
+        if settings == nil {
+            addStatus("Settings file unreadable", to: menu)
+        }
         if let pool {
             if !isReady {
                 addStatus("Loading Slack accounts…", to: menu)
@@ -74,6 +94,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         } else {
             addStatus("Last command: none", to: menu)
         }
+        let settingsItem = menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        settingsItem.isEnabled = settings != nil
         let loginItem = addAction("Open at Login", action: #selector(toggleOpenAtLogin), to: menu)
         loginItem.state = isOpenAtLogin ? .on : .off
         let quit = menu.addItem(withTitle: "Quit SlackRemote", action: #selector(NSApplication.terminate(_:)),
@@ -83,22 +106,106 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     private func addAccountRow(_ account: AccountRecord) {
         guard let first = account.teams.first else { return }
-        let names = account.teams.map(\.name).joined(separator: ", ")
         if account.state == .signedOut {
+            let names = account.teams.map(\.name).joined(separator: ", ")
             let item = addAction("⚠ \(names) — Sign In Again…", action: #selector(chooseSignIn), to: menu)
             item.representedObject = SignInPurpose.signInAgain(account.id, first.id)
             return
         }
-        let row = menu.addItem(withTitle: "\(names) — \(first.userName)", action: nil, keyEquivalent: "")
+        let row = menu.addItem(withTitle: accountRowTitle(for: account), action: nil, keyEquivalent: "")
         let submenu = NSMenu()
         submenu.autoenablesItems = false
-        for team in account.teams { addStatus(team.name, to: submenu) }
+        for team in account.teams { addWorkspaceSubmenu(for: team, to: submenu) }
         submenu.addItem(.separator())
         let add = addAction("Add Workspace…", action: #selector(chooseSignIn), to: submenu)
         add.representedObject = SignInPurpose.addWorkspace(account.id)
         let remove = addAction("Remove Account…", action: #selector(removeAccount), to: submenu)
         remove.representedObject = account.id
         row.submenu = submenu
+    }
+
+    private func accountRowTitle(for account: AccountRecord) -> String {
+        guard let first = account.teams.first else { return "" }
+        guard let settings else {
+            let names = account.teams.map(\.name).joined(separator: ", ")
+            return "\(names) — \(first.userName)"
+        }
+        if account.teams.count == 1 {
+            let base = "\(first.name) — \(first.userName)"
+            switch settings.workspaceAccess(for: first.id) {
+            case .full: return base
+            case .readOnly: return "\(base) — Read-only"
+            case .locked: return "\(base) — Locked"
+            }
+        }
+        let names = account.teams.map { team -> String in
+            switch settings.workspaceAccess(for: team.id) {
+            case .full: return team.name
+            case .readOnly: return "\(team.name) (read-only)"
+            case .locked: return "\(team.name) (locked)"
+            }
+        }.joined(separator: ", ")
+        return "\(names) — \(first.userName)"
+    }
+
+    private func addWorkspaceSubmenu(for team: AccountRecord.Team, to menu: NSMenu) {
+        let item = menu.addItem(withTitle: team.name, action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        let current = settings?.workspaceAccess(for: team.id)
+        let options: [(String, AccessPolicy.WorkspaceAccess)] = [
+            ("Full Access", .full),
+            ("Read-Only", .readOnly),
+            ("Locked", .locked),
+        ]
+        for (title, access) in options {
+            let choice = addAction(title, action: #selector(setWorkspaceAccess), to: submenu)
+            choice.representedObject = WorkspaceAccessChoice(team: team.id, access: access)
+            choice.state = current == access ? .on : .off
+            choice.isEnabled = settings != nil
+        }
+        item.submenu = submenu
+        item.isEnabled = settings != nil
+    }
+
+    @objc private func setWorkspaceAccess(_ sender: NSMenuItem) {
+        guard let settings, let choice = sender.representedObject as? WorkspaceAccessChoice else { return }
+        do {
+            try settings.setWorkspaceAccess(choice.access, for: choice.team)
+        } catch {
+            let feedback = NSAlert()
+            feedback.messageText = "SlackRemote could not save settings."
+            feedback.runModal()
+        }
+    }
+
+    @objc func openSettings() {
+        guard let settings else { return }
+        if settingsWindow == nil {
+            settingsWindow = SettingsWindowController(
+                settings: settings,
+                pool: pool,
+                loadChannels: { [weak self] team in
+                    guard let engine = self?.engine else { throw RemoteError.sessionUnavailable }
+                    return try await engine.channels(for: team)
+                },
+                finished: { [weak self] in
+                    self?.settingsWindow = nil
+                    self?.updateActivationPolicy()
+                }
+            )
+        }
+        guard settingsWindow != nil else { return }
+        NSApp.setActivationPolicy(.regular)
+        // Wait for the status menu to finish closing before requesting activation.
+        DispatchQueue.main.async { [weak self] in
+            guard let settingsWindow = self?.settingsWindow else { return }
+            settingsWindow.open()
+            if !NSApp.isActive {
+                // Reopening the running app lets Launch Services activate its key window.
+                NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: .init())
+            }
+        }
     }
 
     @objc private func chooseSignIn(_ sender: NSMenuItem) {
@@ -110,7 +217,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         if signIn == nil {
             signIn = SignInWindowController(purpose: purpose, pool: pool) { [weak self] in
                 self?.signIn = nil
-                NSApp.setActivationPolicy(.accessory)
+                self?.updateActivationPolicy()
             }
         }
         guard let signIn else { return nil }
@@ -125,6 +232,11 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             }
         }
         return signIn
+    }
+
+    private func updateActivationPolicy() {
+        let hasOpenWindow = signIn != nil || settingsWindow != nil
+        NSApp.setActivationPolicy(hasOpenWindow ? .regular : .accessory)
     }
 
     /// Open the account sign-in window and optionally wait for its account record.
@@ -169,11 +281,17 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     /// Remove an account through the same profile cleanup used by the menu.
     func removeAccount(_ id: AccountID) async throws {
-        guard let pool, pool.records.contains(where: { $0.id == id }) else {
+        guard let pool, let record = pool.records.first(where: { $0.id == id }) else {
             throw RemoteError.noAccount(team: nil)
         }
+        let teams = record.teams.map(\.id)
         if signIn?.accountID == id { signIn?.close() }
         try await pool.remove(id)
+        do {
+            try settings?.removeWorkspaces(teams)
+        } catch {
+            NSLog("SlackRemote could not remove workspace settings: %@", error.localizedDescription)
+        }
     }
 
     private func addStatus(_ title: String, to menu: NSMenu) {

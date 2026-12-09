@@ -1,6 +1,6 @@
 import Foundation
 
-public struct TeamID: Hashable, RawRepresentable, Codable, Sendable {
+public struct TeamID: Hashable, RawRepresentable, Codable, CodingKeyRepresentable, Sendable {
     public let rawValue: String
 
     public init?(_ raw: String) {
@@ -11,7 +11,7 @@ public struct TeamID: Hashable, RawRepresentable, Codable, Sendable {
     public init?(rawValue: String) { self.init(rawValue) }
 }
 
-public struct ConversationID: Hashable, RawRepresentable, Codable, Sendable {
+public struct ConversationID: Hashable, RawRepresentable, Codable, CodingKeyRepresentable, Sendable {
     public enum Kind: String, Encodable { case channel, directMessage, group }
 
     public let rawValue: String

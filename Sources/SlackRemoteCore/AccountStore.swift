@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 /// Reads and atomically replaces the helper's private account inventory.
@@ -11,21 +10,17 @@ public enum AccountStore {
 
     /// A missing file represents a fresh installation.
     public static func load(from url: URL = fileURL) throws -> AccountFile {
-        let descriptor = Darwin.open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
-        guard descriptor >= 0 else {
-            if errno == ENOENT { return AccountFile() }
+        let data: Data?
+        do {
+            data = try PrivateFile.read(from: url, permissions: .ownerReadWrite)
+        } catch {
             throw InvalidFile.unreadable
         }
-        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-        var info = stat()
-        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-              info.st_uid == geteuid(), info.st_mode & 0o777 == 0o600 else {
-            throw InvalidFile.unreadable
-        }
+        guard let data else { return AccountFile() }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         do {
-            let accounts = try decoder.decode(AccountFile.self, from: file.readToEnd() ?? Data())
+            let accounts = try decoder.decode(AccountFile.self, from: data)
             try validate(accounts)
             return accounts
         } catch {
@@ -37,29 +32,15 @@ public enum AccountStore {
     public static func save(_ accounts: AccountFile, to url: URL = fileURL) throws {
         try validate(accounts)
         _ = try load(from: url)
-        let directory = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
-        let directoryFD = Darwin.open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard directoryFD >= 0 else { throw InvalidFile.unreadable }
-        defer { close(directoryFD) }
-        var info = stat()
-        guard fstat(directoryFD, &info) == 0, info.st_uid == geteuid(),
-              fchmod(directoryFD, 0o700) == 0 else { throw InvalidFile.unreadable }
-
-        var path = Array(directory.appendingPathComponent(".accounts.XXXXXX").path.utf8CString)
-        let descriptor = mkstemp(&path)
-        guard descriptor >= 0 else { throw InvalidFile.unreadable }
-        let temporary = String(cString: path)
-        defer { unlink(temporary) }
-        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-        guard fchmod(descriptor, 0o600) == 0 else { throw InvalidFile.unreadable }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try file.write(contentsOf: encoder.encode(accounts) + Data([0x0a]))
-        try file.close()
-        guard rename(temporary, url.path) == 0 else { throw InvalidFile.unreadable }
+        do {
+            let payload = try encoder.encode(accounts) + Data([0x0a])
+            try PrivateFile.write(payload, to: url, tempPrefix: "accounts", enforceDirectoryMode: true)
+        } catch {
+            throw InvalidFile.unreadable
+        }
     }
 
     public struct Reconciliation: Equatable {

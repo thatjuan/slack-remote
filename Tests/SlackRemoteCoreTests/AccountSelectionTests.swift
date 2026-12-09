@@ -41,4 +41,18 @@ struct AccountSelectionTests {
             try AccountSelection.resolve(first, in: [account([first], state: .signedOut)])
         }
     }
+
+    @Test func skipsLockedTeamOnImplicitSelectionAndDeniesExplicitLockedTeam() throws {
+        let accounts = [account([first]), account([second])]
+        let policy = AccessPolicy(workspaces: [second: .init(access: .locked)])
+
+        // Implicit selection resolves to the single unlocked workspace instead of team_required.
+        let selection = try AccountSelection.resolve(nil, in: accounts, policy: policy)
+        #expect(selection.team.id == first)
+
+        // Explicit --team of the locked workspace fails with workspace_locked.
+        #expect(throws: RemoteError.policyDenied(reason: .workspaceLocked, team: second, conversation: nil)) {
+            try AccountSelection.resolve(second, in: accounts, policy: policy)
+        }
+    }
 }
