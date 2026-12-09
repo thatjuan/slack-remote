@@ -10,6 +10,7 @@ public enum RemoteError: Error, Equatable {
     case unsupportedDestination
     case writeNotAllowed
     case policyDenied(reason: PolicyDenial, team: TeamID, conversation: ConversationID?)
+    case approvalDenied(reason: ApprovalDenial)
     case fileRejected(reason: String)
     case reactionUnconfirmed
     case uploadUnconfirmed
@@ -42,6 +43,7 @@ public enum RemoteError: Error, Equatable {
         case .unsupportedDestination: return "unsupported_destination"
         case .writeNotAllowed: return "write_not_allowed"
         case .policyDenied: return "policy_denied"
+        case .approvalDenied: return "approval_denied"
         case .fileRejected: return "file_rejected"
         case .reactionUnconfirmed: return "reaction_unconfirmed"
         case .uploadUnconfirmed: return "upload_unconfirmed"
@@ -71,7 +73,7 @@ public enum RemoteError: Error, Equatable {
         case .destinationUnreachable, .destinationUnavailable, .unsupportedDestination, .messageNotFound: return 13
         case .rateLimited: return 14
         case .unsafeText, .writeNotAllowed, .fileRejected: return 15
-        case .policyDenied: return 16
+        case .policyDenied, .approvalDenied: return 16
         case .sendUnconfirmed, .reactionUnconfirmed, .uploadUnconfirmed: return 17
         case .timeout: return 18
         case .partialResult: return 19
@@ -97,6 +99,8 @@ public enum RemoteError: Error, Equatable {
         case .writeNotAllowed: return "The destination is outside the configured write allowlist."
         case .policyDenied:
             return "SlackRemote's settings do not allow this action. Ask the person who uses SlackRemote to change them."
+        case .approvalDenied:
+            return "The write was not approved in SlackRemote. Nothing was sent."
         case .fileRejected: return "Slack remote refused the supplied file."
         case .reactionUnconfirmed: return "The reaction change could not be confirmed."
         case .uploadUnconfirmed: return "The file may have been sent. Check the conversation before retrying."
@@ -153,6 +157,8 @@ public enum RemoteError: Error, Equatable {
             var details: [String: Detail] = ["reason": .string(reason.rawValue), "team": .string(team.rawValue)]
             if let conversation { details["conversation"] = .string(conversation.rawValue) }
             return details
+        case .approvalDenied(let reason):
+            return ["reason": .string(reason.rawValue)]
         case .noAccount(let team?): return ["team": .string(team.rawValue)]
         case .teamRequired(let teams): return ["teams": .string(teams.map(\.rawValue).joined(separator: ","))]
         case .rateLimited(let retryAfter): return ["retryAfter": .number(retryAfter)]
@@ -168,4 +174,10 @@ public enum PolicyDenial: String, Sendable {
     case workspaceReadOnly = "workspace_read_only"
     case conversationBlocked = "conversation_blocked"
     case conversationReadOnly = "conversation_read_only"
+}
+
+/// Reasons a safe-mode approval request did not proceed.
+public enum ApprovalDenial: String, Sendable {
+    case denied
+    case timedOut = "timeout"
 }

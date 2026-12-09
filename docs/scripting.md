@@ -48,7 +48,7 @@ Exit status 17 means Slack may have applied a write. Use the conversation or thr
 | 13 | `destination_unreachable`, `unsupported_destination`, `message_not_found` |
 | 14 | `rate_limited` |
 | 15 | `unsafe_text`, `write_not_allowed`, `file_rejected` |
-| 16 | `policy_denied` |
+| 16 | `policy_denied`, `approval_denied` |
 | 17 | `send_unconfirmed`, `reaction_unconfirmed`, `upload_unconfirmed` |
 | 18 | `timeout` |
 | 19 | `partial_result` |

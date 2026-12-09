@@ -7,21 +7,28 @@ import SlackRemoteCore
 final class SettingsStore: ObservableObject {
     @Published private(set) var settings: AppSettings
     private let fileURL: URL
-    private let accessSnapshot: OSAllocatedUnfairLock<AccessPolicy>
+    private let snapshot: OSAllocatedUnfairLock<AppSettings>
     var onChange: (() -> Void)?
 
     init(settings: AppSettings, fileURL: URL = AppSettings.fileURL) {
         self.settings = settings
         self.fileURL = fileURL
-        self.accessSnapshot = OSAllocatedUnfairLock(initialState: settings.access)
+        self.snapshot = OSAllocatedUnfairLock(initialState: settings)
     }
 
     /// Thread-safe snapshot of the current access policy for synchronous operation checks.
     nonisolated var currentAccess: AccessPolicy {
-        accessSnapshot.withLock { $0 }
+        snapshot.withLock { $0.access }
+    }
+
+    /// Thread-safe snapshot of the current safe mode settings for synchronous checks.
+    nonisolated var currentSafeMode: SafeModeStatus {
+        snapshot.withLock { SafeModeStatus(enabled: $0.safeMode, timeout: $0.approvalTimeout) }
     }
 
     var access: AccessPolicy { settings.access }
+    var safeMode: Bool { settings.safeMode }
+    var approvalTimeout: Double { settings.approvalTimeout }
 
     func workspaceAccess(for team: TeamID) -> AccessPolicy.WorkspaceAccess {
         settings.access.workspaces[team]?.access ?? .full
@@ -33,10 +40,18 @@ final class SettingsStore: ObservableObject {
         mutate(&next)
         guard next != settings else { return }
         try next.save(to: fileURL)
-        let updatedAccess = next.access
-        settings = next
-        accessSnapshot.withLock { $0 = updatedAccess }
+        let updated = next
+        settings = updated
+        snapshot.withLock { $0 = updated }
         onChange?()
+    }
+
+    func setSafeMode(_ enabled: Bool) throws {
+        try update { $0.safeMode = enabled }
+    }
+
+    func setApprovalTimeout(_ timeout: Double) throws {
+        try update { $0.approvalTimeout = timeout }
     }
 
     func setWorkspaceAccess(_ access: AccessPolicy.WorkspaceAccess, for team: TeamID) throws {

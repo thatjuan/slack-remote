@@ -66,6 +66,10 @@ SlackRemote.app can restrict what `slack-remote` is allowed to read or write per
 
 Change workspace access from each workspace's submenu in the SlackRemote menu bar, or open **Settings…** (`⌘,`) from the SlackRemote menu to manage workspaces and per-conversation rules. These rules guard against an agent's mistakes and overreach, not against a process running as the same macOS user, which could edit `settings.json` and relaunch the app.
 
+## Safe mode
+
+Turn on **Safe Mode** from the SlackRemote menu bar or the **Safe Mode** tab in **Settings…** (`⌘,`) to require approval before any write reaches Slack. While it is on, the menu bar icon changes to a shield and every `send`, `reply`, `react`, `upload`, and `accounts remove` command opens an approval panel showing the account, destination, and full text before sending (`--dry-run` never asks for approval). Denying, closing the panel, interrupting the CLI, or letting the approval timeout pass leaves Slack untouched and exits with status 16 (`approval_denied`) or 130 (`interrupted`).
+
 ## Commands
 
 | Command | Purpose |

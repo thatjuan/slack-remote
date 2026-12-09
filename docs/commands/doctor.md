@@ -9,6 +9,7 @@ Checks SlackRemote.app and the sessions stored in it. The default timeout is 15 
 | Check | Detail |
 | --- | --- |
 | `helper` | The running helper's version. |
+| `safe_mode` | `off`, or `on, approval timeout <N> s` when safe mode is enabled. |
 | `accounts` | The number of active accounts and workspaces, or how to add an account. |
 | `session:<TEAM>` | One check per recorded workspace. Reports its name, user and elapsed time when `auth.test` verifies the user. Otherwise it reports the error code. |
 

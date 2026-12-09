@@ -8,18 +8,26 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     public var version = 1
     public var access = AccessPolicy()
-    // The safe mode and activity log issues add their fields here, with defaults,
+    public var safeMode = false
+    /// How long a write waits for a decision before it is denied.
+    public var approvalTimeout: Double = 300
+    // The activity log issue adds its fields here, with defaults,
     // so older files keep decoding.
 
-    public init(version: Int = 1, access: AccessPolicy = AccessPolicy()) {
+    public init(version: Int = 1, access: AccessPolicy = AccessPolicy(),
+                safeMode: Bool = false, approvalTimeout: Double = 300) {
         self.version = version
         self.access = access
+        self.safeMode = safeMode
+        self.approvalTimeout = approvalTimeout
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
         access = try container.decodeIfPresent(AccessPolicy.self, forKey: .access) ?? AccessPolicy()
+        safeMode = try container.decodeIfPresent(Bool.self, forKey: .safeMode) ?? false
+        approvalTimeout = try container.decodeIfPresent(Double.self, forKey: .approvalTimeout) ?? 300
     }
 
     /// Loads private settings from disk; a missing file returns defaults, while an unreadable or invalid file fails closed.
@@ -55,7 +63,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     }
 
     private func validate() throws {
-        guard version == 1 else { throw RemoteError.configInvalid }
+        guard version == 1, approvalTimeout.isFinite, approvalTimeout > 0 else { throw RemoteError.configInvalid }
     }
 }
 

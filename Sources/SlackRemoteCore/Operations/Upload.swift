@@ -82,17 +82,22 @@ public struct UploadRequest: RemoteOperation, Equatable {
         if let text { try MessageText.validate(text, allowBroadcast: false) }
         if let thread, !SlackTimestamp.isValid(thread) { throw RemoteError.messageNotFound }
         let name = try await preflight.verifyConversation(thread: thread)
+        let summary = "upload \(fileName) (\(size) bytes)"
         if dryRun {
-            let plan = "upload \(fileName) (\(size) bytes)"
-            return .dryRun(try await preflight.preview(plan, conversationName: name, in: context))
+            return .dryRun(try await preflight.preview(summary, conversationName: name, in: context))
         }
 
         guard let upload = context.upload else { throw RemoteError.sessionUnavailable }
-        let api = preflight.api
+        let approval = try await preflight.approvalRequest(command: "upload", summary: summary,
+                                                           conversationName: name, thread: thread, text: text,
+                                                           attachment: "\(fileName), \(size.formatted(.number)) bytes",
+                                                           in: context)
+        let deadline = try await context.approve(approval)
+        let api = try await context.apiUntil(preflight.destination.team, deadline)
         let conversation = preflight.destination.conversation
         let slot = try await api.call("files.getUploadURLExternal", ["filename": fileName, "length": String(size)],
                                       as: UploadSlot.self)
-        try await upload(api.team, api.user, slot.uploadUrl, file, size, context.deadline)
+        try await upload(api.team, api.user, slot.uploadUrl, file, size, deadline)
 
         let files = try JSONEncoder().encode([UploadedFile(id: slot.fileId, title: fileName)])
         var params = ["files": String(decoding: files, as: UTF8.self), "channel_id": conversation.rawValue]
@@ -102,7 +107,7 @@ public struct UploadRequest: RemoteOperation, Equatable {
             do { _ = try await api.call("files.completeUploadExternal", params, as: SlackAcknowledgement.self) }
             catch RemoteError.networkUnavailable { throw RemoteError.uploadUnconfirmed }
 
-            let ts = try await shareTimestamp(slot.fileId, in: conversation, api: api, deadline: context.deadline)
+            let ts = try await shareTimestamp(slot.fileId, in: conversation, api: api, deadline: deadline)
             if ts == nil { context.warn("share_pending") }
             let receipt = Receipt(team: api.team, conversation: conversation, thread: thread, fileId: slot.fileId,
                                   fileName: fileName, size: size, ts: ts)

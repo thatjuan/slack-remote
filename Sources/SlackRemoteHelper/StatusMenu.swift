@@ -21,6 +21,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private var pool: SessionPool?
     private let settings: SettingsStore?
     private let engine: Engine
+    private let activation: AppActivation
+    private let approvals: ApprovalCenter
+    private let signInWindowID = UUID()
+    private let settingsWindowID = UUID()
     private var isReady = false
     private var signIn: SignInWindowController?
     private var settingsWindow: SettingsWindowController?
@@ -28,14 +32,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let login = SMAppService.mainApp
     private let menu = NSMenu()
 
-    init(server: HelperServer, pool: SessionPool?, settings: SettingsStore?, engine: Engine) {
+    init(server: HelperServer, pool: SessionPool?, settings: SettingsStore?, engine: Engine,
+         activation: AppActivation, approvals: ApprovalCenter) {
         self.server = server
         self.pool = pool
         self.settings = settings
         self.engine = engine
+        self.activation = activation
+        self.approvals = approvals
         super.init()
-        statusItem.button?.image = NSImage(systemSymbolName: "bubble.left.and.text.bubble.right",
-                                            accessibilityDescription: "SlackRemote")
         menu.delegate = self
         statusItem.menu = menu
 
@@ -48,6 +53,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         rebuild()
         pool?.onChange = { [weak self] in self?.rebuild() }
         settings?.onChange = { [weak self] in self?.rebuild() }
+        approvals.onChange = { [weak self] in self?.rebuild() }
         Task { [weak self] in
             do {
                 try await engine.waitUntilReady()
@@ -66,9 +72,16 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     private func rebuild() {
+        let symbol = settings?.safeMode == true ? "checkmark.shield" : "bubble.left.and.text.bubble.right"
+        statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "SlackRemote")
         settingsWindow?.reloadWorkspaces(from: pool?.records ?? [])
         menu.removeAllItems()
         menu.autoenablesItems = false
+        let pending = approvals.pendingCount
+        if pending > 0 {
+            addStatus("\(pending) \(pending == 1 ? "write" : "writes") awaiting approval", to: menu)
+            menu.addItem(.separator())
+        }
         if settings == nil {
             addStatus("Settings file unreadable", to: menu)
         }
@@ -94,6 +107,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         } else {
             addStatus("Last command: none", to: menu)
         }
+        let safeModeItem = addAction("Safe Mode", action: #selector(toggleSafeMode), to: menu)
+        safeModeItem.state = settings?.safeMode == true ? .on : .off
+        safeModeItem.isEnabled = settings != nil
         let settingsItem = menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
         settingsItem.isEnabled = settings != nil
@@ -179,6 +195,17 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
     }
 
+    @objc private func toggleSafeMode() {
+        guard let settings else { return }
+        do {
+            try settings.setSafeMode(!settings.safeMode)
+        } catch {
+            let feedback = NSAlert()
+            feedback.messageText = "SlackRemote could not save settings."
+            feedback.runModal()
+        }
+    }
+
     @objc func openSettings() {
         guard let settings else { return }
         if settingsWindow == nil {
@@ -191,20 +218,13 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                 },
                 finished: { [weak self] in
                     self?.settingsWindow = nil
-                    self?.updateActivationPolicy()
+                    if let id = self?.settingsWindowID { self?.activation.release(id: id) }
                 }
             )
         }
         guard settingsWindow != nil else { return }
-        NSApp.setActivationPolicy(.regular)
-        // Wait for the status menu to finish closing before requesting activation.
-        DispatchQueue.main.async { [weak self] in
-            guard let settingsWindow = self?.settingsWindow else { return }
-            settingsWindow.open()
-            if !NSApp.isActive {
-                // Reopening the running app lets Launch Services activate its key window.
-                NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: .init())
-            }
+        activation.retain(id: settingsWindowID, deferToNextRunLoop: true) { [weak self] in
+            self?.settingsWindow?.open()
         }
     }
 
@@ -217,26 +237,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         if signIn == nil {
             signIn = SignInWindowController(purpose: purpose, pool: pool) { [weak self] in
                 self?.signIn = nil
-                self?.updateActivationPolicy()
+                if let id = self?.signInWindowID { self?.activation.release(id: id) }
             }
         }
         guard let signIn else { return nil }
-        NSApp.setActivationPolicy(.regular)
-        // Wait for the status menu to finish closing before requesting activation.
-        DispatchQueue.main.async { [weak self] in
-            guard let signIn = self?.signIn else { return }
-            signIn.open()
-            if !NSApp.isActive {
-                // Reopening the running app lets Launch Services activate its key window.
-                NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: .init())
-            }
+        activation.retain(id: signInWindowID, deferToNextRunLoop: true) { [weak self] in
+            self?.signIn?.open()
         }
         return signIn
-    }
-
-    private func updateActivationPolicy() {
-        let hasOpenWindow = signIn != nil || settingsWindow != nil
-        NSApp.setActivationPolicy(hasOpenWindow ? .regular : .accessory)
     }
 
     /// Open the account sign-in window and optionally wait for its account record.

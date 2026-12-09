@@ -80,9 +80,79 @@ private struct SettingsView: View {
                 .tabItem {
                     Label("Workspaces", systemImage: "building.2")
                 }
+            SafeModeSettingsTab(settings: settings)
+                .tabItem {
+                    Label("Safe Mode", systemImage: "checkmark.shield")
+                }
         }
         .padding()
         .frame(minWidth: 560, minHeight: 380)
+    }
+}
+
+private struct SafeModeSettingsTab: View {
+    private static let timeoutOptions: [(seconds: Double, label: String)] = [
+        (60, "1 minute"),
+        (120, "2 minutes"),
+        (300, "5 minutes"),
+        (600, "10 minutes"),
+        (1800, "30 minutes"),
+    ]
+
+    @ObservedObject var settings: SettingsStore
+    @State private var saveError: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Require approval for writes", isOn: safeModeBinding)
+
+                Picker("Approval timeout", selection: timeoutBinding) {
+                    ForEach(Self.timeoutOptions, id: \.seconds) { option in
+                        Text(option.label).tag(option.seconds)
+                    }
+                    if !Self.timeoutOptions.contains(where: { $0.seconds == settings.approvalTimeout }) {
+                        Text("\(Int(settings.approvalTimeout.rounded())) seconds")
+                            .tag(settings.approvalTimeout)
+                    }
+                }
+            } footer: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("When safe mode is on, writes wait for your approval in SlackRemote and are denied automatically when the timeout passes.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    if let saveError {
+                        Text(saveError)
+                            .foregroundStyle(.red)
+                            .font(.callout)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var safeModeBinding: Binding<Bool> {
+        Binding(
+            get: { settings.safeMode },
+            set: { next in save { try settings.setSafeMode(next) } }
+        )
+    }
+
+    private var timeoutBinding: Binding<Double> {
+        Binding(
+            get: { settings.approvalTimeout },
+            set: { next in save { try settings.setApprovalTimeout(next) } }
+        )
+    }
+
+    private func save(_ operation: () throws -> Void) {
+        do {
+            try operation()
+            saveError = nil
+        } catch {
+            saveError = "SlackRemote could not save settings."
+        }
     }
 }
 

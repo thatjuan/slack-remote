@@ -117,13 +117,29 @@ struct WritePreflight {
         return info.channel.name
     }
 
-    /// Uses the same identity as the team-bound client for the dry-run plan.
-    func preview(_ plan: String, conversationName: String?, in context: OperationContext) async throws -> WritePreview {
+    /// Resolves the team record matching this preflight's verified Slack identity.
+    private func resolveTeam(in context: OperationContext) async throws -> AccountRecord.Team {
         let records = await context.accounts()
         let selection = try AccountSelection.resolve(api.team, in: records)
         guard api.user == selection.team.user else { throw RemoteError.accountMismatch }
+        return selection.team
+    }
+
+    /// Uses the same identity as the team-bound client for the dry-run plan.
+    func preview(_ plan: String, conversationName: String?, in context: OperationContext) async throws -> WritePreview {
+        let team = try await resolveTeam(in: context)
         return WritePreview(team: api.team, conversation: destination.conversation, conversationName: conversationName,
-                            account: .init(user: api.user, userName: selection.team.userName), plan: [plan])
+                            account: .init(user: api.user, userName: team.userName), plan: [plan])
+    }
+
+    /// Builds the safe-mode approval prompt using the same verified identity and summary as dry-run.
+    func approvalRequest(command: String, summary: String, conversationName: String?, thread: String? = nil,
+                         text: String? = nil, attachment: String? = nil,
+                         in context: OperationContext) async throws -> ApprovalRequest {
+        let team = try await resolveTeam(in: context)
+        return ApprovalRequest(command: command, team: api.team, teamName: team.name, userName: team.userName,
+                               conversation: destination.conversation, conversationName: conversationName,
+                               thread: thread, summary: summary, text: text, attachment: attachment)
     }
 }
 
@@ -192,13 +208,18 @@ private func postMessage(target: WriteTarget, text: String, allowBroadcast: Bool
     try MessageText.validate(text, allowBroadcast: allowBroadcast)
     if let thread, !SlackTimestamp.isValid(thread.ts) { throw RemoteError.messageNotFound }
     let name = try await preflight.verifyConversation(thread: thread?.ts)
+    let summary = thread.map {
+        "post reply in thread \($0.ts) (\(text.count) characters)" + ($0.broadcast ? ", also to channel" : "")
+    } ?? "post message (\(text.count) characters)"
     if dryRun {
-        let plan = thread.map {
-            "post reply in thread \($0.ts) (\(text.count) characters)" + ($0.broadcast ? ", also to channel" : "")
-        } ?? "post message (\(text.count) characters)"
-        return .dryRun(try await preflight.preview(plan, conversationName: name, in: context))
+        return .dryRun(try await preflight.preview(summary, conversationName: name, in: context))
     }
+    let approval = try await preflight.approvalRequest(command: thread == nil ? "send" : "reply", summary: summary,
+                                                       conversationName: name, thread: thread?.ts, text: text,
+                                                       in: context)
+    let deadline = try await context.approve(approval)
     let destination = preflight.destination
+    let api = try await context.apiUntil(destination.team, deadline)
     var params = ["channel": destination.conversation.rawValue, "text": text]
     if let thread {
         params["thread_ts"] = thread.ts
@@ -206,7 +227,7 @@ private func postMessage(target: WriteTarget, text: String, allowBroadcast: Bool
     }
     return try await context.recordSent(destination) { [params] in
         let response: PostedMessage
-        do { response = try await preflight.api.call("chat.postMessage", params) }
+        do { response = try await api.call("chat.postMessage", params) }
         catch RemoteError.networkUnavailable { throw RemoteError.sendUnconfirmed }
         let receipt = MessageReceipt(team: destination.team, conversation: destination.conversation,
                                      thread: thread?.ts, ts: response.ts)
@@ -242,14 +263,19 @@ public struct ReactRequest: RemoteOperation, Equatable {
         guard MessageText.isEmojiName(emoji) else { throw RemoteError.unsafeText(reason: "invalid_emoji_name") }
         guard SlackTimestamp.isValid(ts) else { throw RemoteError.messageNotFound }
         let name = try await preflight.verifyConversation()
+        let summary = "add reaction :\(emoji): to \(ts)"
         if dryRun {
-            return .dryRun(try await preflight.preview("add reaction :\(emoji): to \(ts)", conversationName: name, in: context))
+            return .dryRun(try await preflight.preview(summary, conversationName: name, in: context))
         }
+        let approval = try await preflight.approvalRequest(command: "react", summary: summary,
+                                                           conversationName: name, in: context)
+        let deadline = try await context.approve(approval)
         let destination = preflight.destination
+        let api = try await context.apiUntil(destination.team, deadline)
         let params = ["channel": destination.conversation.rawValue, "timestamp": ts, "name": emoji]
         let alreadyReacted: Bool
         do {
-            _ = try await preflight.api.call("reactions.add", params, as: SlackAcknowledgement.self)
+            _ = try await api.call("reactions.add", params, as: SlackAcknowledgement.self)
             alreadyReacted = false
         } catch RemoteError.slackAPI(_, "already_reacted") {
             alreadyReacted = true

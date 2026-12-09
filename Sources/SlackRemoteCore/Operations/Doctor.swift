@@ -18,8 +18,12 @@ public struct DoctorRequest: RemoteOperation, Equatable {
         let active = accounts.filter { $0.state == .active }
         let accountCount = active.count
         let teamCount = active.reduce(0) { $0 + $1.teams.count }
+        let safeModeDetail = context.safeMode.enabled
+            ? "on, approval timeout \(Int(context.safeMode.timeout.rounded())) s"
+            : "off"
         var checks: [Output.Check] = [
             .init(name: "helper", ok: true, detail: "SlackRemote.app \(context.helperVersion)"),
+            .init(name: "safe_mode", ok: true, detail: safeModeDetail),
             .init(name: "accounts", ok: !active.isEmpty, detail: active.isEmpty
                   ? "no accounts: choose Add Slack Account in the SlackRemote menu"
                   : "\(accountCount) \(accountCount == 1 ? "account" : "accounts"), \(teamCount) \(teamCount == 1 ? "workspace" : "workspaces")"),

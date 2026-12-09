@@ -8,6 +8,7 @@ import SlackRemoteWeb
 final class Engine {
     private let pool: SessionPool?
     private let settings: SettingsStore?
+    private let approvals: ApprovalCenter
     private let startup: Task<Void, Error>
     private let eventHub: EventHub?
     private let conversations = ConversationDirectory()
@@ -16,9 +17,10 @@ final class Engine {
     private var userDirectories: [TeamID: UserDirectory] = [:]
     private var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 
-    init(pool: SessionPool?, settings: SettingsStore?) {
+    init(pool: SessionPool?, settings: SettingsStore?, approvals: ApprovalCenter) {
         self.pool = pool
         self.settings = settings
+        self.approvals = approvals
         eventHub = pool.map { pool in
             EventHub(pool: pool) { team in
                 // EventHub's shared RTM socket is ungated; WatchRequest enforces access rules per event.
@@ -77,6 +79,23 @@ final class Engine {
             guard let pool, let accountUI else { throw RemoteError.sessionUnavailable }
             let config = try call.configPath.flatMap { try Config.load(from: URL(fileURLWithPath: $0)) }
             let policy: @Sendable () -> AccessPolicy = { settings.currentAccess }
+            let safeMode = settings.currentSafeMode
+            let approvals = self.approvals
+            let approve: @Sendable (ApprovalRequest) async throws -> Date = { request in
+                let current = settings.currentSafeMode
+                guard current.enabled else { return deadline }
+                let decision: ApprovalDecision = await approvals.decide(request, timeout: current.timeout)
+                switch decision {
+                case .approved:
+                    return Date().addingTimeInterval(call.timeout)
+                case .denied:
+                    throw RemoteError.approvalDenied(reason: .denied)
+                case .timedOut:
+                    throw RemoteError.approvalDenied(reason: .timedOut)
+                case .cancelled:
+                    throw RemoteError.interrupted
+                }
+            }
             let context = OperationContext(
                 deadline: deadline,
                 config: config,
@@ -95,7 +114,10 @@ final class Engine {
                     let records = await pool.records
                     return policy().visibleAccounts(in: records)
                 },
+                allAccounts: { await pool.records },
                 policy: policy,
+                safeMode: safeMode,
+                approve: approve,
                 api: { team in try await Self.api(for: team, until: deadline, pool: pool, policy: policy) },
                 apiUntil: { team, until in try await Self.api(for: team, until: until, pool: pool, policy: policy) },
                 users: { team in await self.users(team) },
