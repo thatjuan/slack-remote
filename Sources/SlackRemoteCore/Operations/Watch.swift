@@ -73,9 +73,13 @@ public struct WatchRequest: RemoteOperation, Equatable {
         }
         guard !teams.isEmpty else { throw RemoteError.noAccount(team: filter.team) }
         return try await setup(Array(teams), deadline: context.deadline) { team in
-            let workspace = try AccountSelection.resolve(team, in: records).team
+            let policy = context.policy()
+            let workspace = try AccountSelection.resolve(team, in: records, policy: policy).team
             var conversations: [ConversationID: ConversationDirectory.Info] = [:]
             if let targets = byTeam[team] {
+                for destination in targets {
+                    try policy.check(.read, team: team, conversation: destination.conversation)
+                }
                 let api = try await context.api(team)
                 for destination in targets {
                     conversations[destination.conversation] = try await context.conversations.info(
@@ -145,6 +149,7 @@ public struct WatchRequest: RemoteOperation, Equatable {
         func backfill(resumingFrom oldest: (ConversationID) -> String) async throws -> Bool {
             var messages: [SlackEvent.Change] = []
             for conversation in workspace.namedConversations.sorted(by: { $0.rawValue < $1.rawValue }) {
+                if context.policy().isBlocked(conversation, in: workspace.team) { continue }
                 let bound = oldest(conversation)
                 let api = try await context.apiUntil(workspace.team, Date().addingTimeInterval(15))
                 let history = try await WatchHistory.load(conversation, since: bound, thread: filter.thread, using: api)
@@ -168,6 +173,7 @@ public struct WatchRequest: RemoteOperation, Equatable {
         for try await item in watch.subscription.items {
             switch item {
             case .gap(let reason, _):
+                if context.policy().isLocked(workspace.team) { break }
                 if filter.hasBroadScope {
                     if try await output.gap(team: workspace.team, reason: reason) { return }
                 } else if try await backfill(resumingFrom: { checkpoints[$0] ?? startedAt }) {
@@ -185,6 +191,7 @@ public struct WatchRequest: RemoteOperation, Equatable {
 
     private func makeEvent(_ change: SlackEvent.Change, in workspace: WatchWorkspace, matching matcher: WatchFilter.Matcher,
                            backfill: Bool, context: OperationContext) async throws -> WatchEvent? {
+        guard !context.policy().isBlocked(change.conversation, in: workspace.team) else { return nil }
         guard matcher.matchesFilters(change, viewer: workspace.user) else { return nil }
         let known = workspace.conversations[change.conversation]
         let scoped = matcher.matchesScope(change, in: workspace, kind: known?.kind)

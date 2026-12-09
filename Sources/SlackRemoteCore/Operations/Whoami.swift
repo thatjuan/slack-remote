@@ -39,7 +39,7 @@ public struct WhoamiRequest: RemoteOperation, Equatable {
     }
 
     public func run(in context: OperationContext) async throws -> Output {
-        let selection = try await AccountSelection.resolve(team, in: context.accounts())
+        let selection = try await AccountSelection.resolve(team, in: context.accounts(), policy: context.policy())
         let api = try await context.api(selection.team.id)
         let identity = try await api.verifiedIdentity()
         let selfDM: ConversationID?

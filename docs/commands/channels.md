@@ -16,3 +16,4 @@ List conversations in a Slack workspace. The default source, `member`, includes 
 | `kind` | `channel`, `private_channel`, `dm`, `group_dm`, or `self_dm` |
 | `archived` | Whether Slack reports the conversation as archived |
 | `user` | The other person's Slack user ID, present for `dm` rows when available |
+| `access` | Effective write access from SlackRemote's access rules: `full` or `read_only` |

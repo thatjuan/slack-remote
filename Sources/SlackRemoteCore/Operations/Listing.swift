@@ -45,15 +45,23 @@ public struct ChannelsRequest: RemoteOperation, Equatable {
             "exclude_archived": String(!includeArchived),
         ]
         let page = try await api.paginate(source == .member ? "users.conversations" : "conversations.list",
-                                          params, limit: limit, as: Page.self)
+                                          params, limit: limit, as: Page.self) { channels, _ in
+            let policy = context.policy()
+            return channels.filter { !policy.isBlocked($0.id, in: api.team) }
+        }
         let directUsers = Set(page.items.filter { $0.isIm == true }.compactMap(\.user))
         let directory = await context.users(api.team)
         var names = try await directory.names(for: directUsers.subtracting([api.user]), using: api)
         if directUsers.contains(api.user) {
-            let account = try AccountSelection.resolve(api.team, in: await context.accounts())
+            let account = try AccountSelection.resolve(api.team, in: await context.accounts(), policy: context.policy())
             names[api.user] = account.team.userName
         }
-        let rows = page.items.map { ChannelsResult.Row($0, viewer: api.user, names: names) }
+        let policy = context.policy()
+        let rows = page.items.compactMap { channel -> ChannelsResult.Row? in
+            guard !policy.isBlocked(channel.id, in: api.team) else { return nil }
+            let access: ChannelsResult.Row.Access = policy.isReadOnly(channel.id, in: api.team) ? .readOnly : .full
+            return ChannelsResult.Row(channel, viewer: api.user, names: names, access: access)
+        }
         return try ChannelsResult(team: api.team, source: source, complete: page.complete,
                                   stopReason: page.stopReason, pages: page.pages, channels: rows)
             .returningPartial(allowPartial)
@@ -71,13 +79,19 @@ public struct ChannelsResult: ListResult {
             case selfDM = "self_dm"
         }
 
+        public enum Access: String, Encodable, Equatable, Sendable {
+            case full
+            case readOnly = "read_only"
+        }
+
         public let id: ConversationID
         public let name: String?
         public let kind: Kind
         public let archived: Bool
         public let user: UserID?
+        public let access: Access
 
-        init(_ channel: SlackConversation, viewer: UserID, names: [UserID: String]) {
+        init(_ channel: SlackConversation, viewer: UserID, names: [UserID: String], access: Access = .full) {
             id = channel.id
             if channel.isIm == true {
                 kind = channel.user == viewer ? .selfDM : .dm
@@ -91,6 +105,7 @@ public struct ChannelsResult: ListResult {
                 user = nil
             }
             archived = channel.isArchived == true
+            self.access = access
         }
     }
 

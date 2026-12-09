@@ -1,7 +1,8 @@
 import AppKit
 
 @MainActor
-func installMainMenu() {
+func installMainMenu(settingsTarget: AnyObject? = nil, settingsAction: Selector? = nil,
+                     settingsEnabled: Bool = false) {
     let mainMenu = NSMenu()
 
     func addMenu(_ title: String) -> NSMenu {
@@ -12,7 +13,14 @@ func installMainMenu() {
     }
 
     let appMenu = addMenu("SlackRemote")
-    appMenu.addItem(withTitle: "Quit SlackRemote", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    appMenu.autoenablesItems = false
+    let settings = appMenu.addItem(withTitle: "Settings…", action: settingsAction, keyEquivalent: ",")
+    settings.target = settingsTarget
+    settings.isEnabled = settingsEnabled
+    appMenu.addItem(.separator())
+    let quit = appMenu.addItem(withTitle: "Quit SlackRemote", action: #selector(NSApplication.terminate(_:)),
+                               keyEquivalent: "q")
+    quit.target = NSApp
 
     let edit = addMenu("Edit")
     edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")

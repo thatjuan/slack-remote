@@ -89,6 +89,7 @@ struct WritePreflight {
     init(_ target: WriteTarget, in context: OperationContext) async throws {
         destination = try target.resolve(using: context.config)
         api = try await context.api(destination.team)
+        try context.policy().check(.write, team: destination.team, conversation: destination.conversation)
         try context.config?.requireWriteAllowed(to: destination)
     }
 

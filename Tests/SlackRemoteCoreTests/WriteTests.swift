@@ -40,6 +40,7 @@ struct WriteTests {
     private func context(
         _ transport: StubTransport, unavailable: Bool = false, file: FileHandle? = nil,
         allowed: Bool = true, timeout: Double = 10, upload: FileUpload? = nil,
+        policy: AccessPolicy = AccessPolicy(),
         warn: @escaping @Sendable (String) -> Void = { _ in }
     ) -> OperationContext {
         var settings = Config()
@@ -54,11 +55,39 @@ struct WriteTests {
                   user: Self.user, userName: "Ada"),
         ], state: .active, addedAt: Date())
         return OperationContext(deadline: deadline, config: settings, file: file, upload: upload,
-                                helperVersion: "2.0.0", accounts: { [record] }, api: { team in
+                                helperVersion: "2.0.0", accounts: { [record] }, policy: { policy }, api: { team in
             #expect(team == Self.team)
             if unavailable { throw RemoteError.noAccount(team: team) }
             return SlackAPI(team: Self.team, user: Self.user, transport: transport, deadline: deadline)
         }, ui: AccountUI(add: { _, _ in nil }, remove: { _ in }), warn: warn)
+    }
+
+    @Test func dryRunFailsOnReadOnlyConversationBeforeContactingSlack() async throws {
+        let readOnlyConversation = AccessPolicy(workspaces: [
+            Self.team: .init(access: .full, conversations: [Self.channel: .init(access: .readOnly)]),
+        ])
+        let transport = StubTransport([])
+        let expected = RemoteError.policyDenied(reason: .conversationReadOnly, team: Self.team,
+                                                conversation: Self.channel)
+        await #expect(throws: expected) {
+            _ = try await SendRequest(target: target, text: text, dryRun: true)
+                .run(in: context(transport, policy: readOnlyConversation))
+        }
+        await #expect(throws: expected) {
+            _ = try await ReplyRequest(target: target, thread: root, text: text, dryRun: true)
+                .run(in: context(transport, policy: readOnlyConversation))
+        }
+        await #expect(throws: expected) {
+            _ = try await ReactRequest(target: target, ts: root, emoji: "+1", dryRun: true)
+                .run(in: context(transport, policy: readOnlyConversation))
+        }
+        try await withFile(Data("file".utf8)) { file in
+            await #expect(throws: expected) {
+                _ = try await UploadRequest(target: target, fileName: "file.txt", dryRun: true)
+                    .run(in: context(transport, file: file, policy: readOnlyConversation))
+            }
+        }
+        #expect(await transport.calls.isEmpty)
     }
 
     @Test func resolvesAccountBeforeAllowlistAndValidatesBeforeContactingSlack() async {

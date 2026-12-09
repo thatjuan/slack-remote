@@ -55,6 +55,17 @@ Set `restrictWritesToDestinations` to `true` in `~/.config/slack-remote/config.j
 
 If a session expires, choose **Sign In Again…** for that account in the SlackRemote menu.
 
+## Access rules
+
+SlackRemote.app can restrict what `slack-remote` is allowed to read or write per workspace and per conversation:
+
+- **Full Access** (default): reads and writes are allowed.
+- **Read-Only**: reads work, and writes (`send`, `reply`, `react`, `upload`, including `--dry-run`) fail with `policy_denied`.
+- **Locked**: reads and writes are denied, and the workspace is hidden from `accounts list`, `doctor`, implicit workspace selection, and broad `watch` scopes.
+- **Conversation rules**: individual channels, private channels, groups, or DMs can be set to **Read-Only** (no writes) or **Blocked** (denied on explicit use and filtered out of `channels`, `search`, and `watch`). The stricter of the workspace rule and conversation rule wins.
+
+Change workspace access from each workspace's submenu in the SlackRemote menu bar, or open **Settings…** (`⌘,`) from the SlackRemote menu to manage workspaces and per-conversation rules. These rules guard against an agent's mistakes and overreach, not against a process running as the same macOS user, which could edit `settings.json` and relaunch the app.
+
 ## Commands
 
 | Command | Purpose |

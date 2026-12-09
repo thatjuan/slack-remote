@@ -1,3 +1,4 @@
+import Foundation
 @testable import SlackRemoteCore
 import Testing
 
@@ -21,6 +22,7 @@ struct ListingTests {
         #expect(result.channels.map(\.name) == ["public", "private", "Ada", "mpdm-ada--viewer-1", "Viewer", nil])
         #expect(result.channels.map { $0.user?.rawValue } == [nil, nil, "U00000002", nil, nil, nil])
         #expect(result.channels.map(\.archived) == [true, false, false, false, false, false])
+        #expect(result.channels.map(\.access) == [.full, .full, .full, .full, .full, .full])
         let requests = await fixtures.transport.requests
         #expect(requests.map(\.method) == ["users.conversations", "users.info"])
         #expect(requests.first?.params["types"] == "public_channel,private_channel,mpim,im")
@@ -78,5 +80,48 @@ struct ListingTests {
         let calls = await fixtures.transport.requests
         #expect(calls.first?.method == "conversations.members")
         #expect(calls.first?.params["channel"] == "D00000001")
+    }
+
+    @Test func dropsBlockedConversationsAndEncodesAccessOnEveryRow() async throws {
+        let blocked = ConversationID("C00000002")!
+        let readOnly = ConversationID("C00000003")!
+        let policy = AccessPolicy(workspaces: [
+            ReadCommandFixtures.team: .init(access: .full, conversations: [
+                blocked: .init(access: .blocked),
+                readOnly: .init(access: .readOnly),
+            ]),
+        ])
+        let fixtures = ReadCommandFixtures(
+            """
+            {"ok":true,"channels":[
+              {"id":"C00000001","name":"general","is_channel":true,"is_private":false,"is_archived":false},
+              {"id":"C00000002","name":"hr-private","is_channel":true,"is_private":true,"is_archived":false},
+              {"id":"C00000003","name":"announcements","is_channel":true,"is_private":false,"is_archived":false}
+            ],"response_metadata":{"next_cursor":""}}
+            """)
+        let result = try await ChannelsRequest().run(in: fixtures.context(policy: policy))
+
+        #expect(result.channels.map(\.id) == [ConversationID("C00000001")!, readOnly])
+        #expect(result.channels.map(\.access) == [.full, .readOnly])
+
+        let data = try JSONEncoder().encode(result)
+        let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rows = try #require(json["channels"] as? [[String: Any]])
+        #expect(rows.map { $0["access"] as? String } == ["full", "read_only"])
+
+        // In a read-only workspace, every remaining row reports read_only.
+        let readOnlyWorkspace = AccessPolicy(workspaces: [
+            ReadCommandFixtures.team: .init(access: .readOnly, conversations: [blocked: .init(access: .blocked)]),
+        ])
+        let wsFixtures = ReadCommandFixtures(
+            """
+            {"ok":true,"channels":[
+              {"id":"C00000001","name":"general","is_channel":true,"is_private":false,"is_archived":false},
+              {"id":"C00000002","name":"hr-private","is_channel":true,"is_private":true,"is_archived":false}
+            ],"response_metadata":{"next_cursor":""}}
+            """)
+        let wsResult = try await ChannelsRequest().run(in: wsFixtures.context(policy: readOnlyWorkspace))
+        #expect(wsResult.channels.map(\.id) == [ConversationID("C00000001")!])
+        #expect(wsResult.channels.map(\.access) == [.readOnly])
     }
 }

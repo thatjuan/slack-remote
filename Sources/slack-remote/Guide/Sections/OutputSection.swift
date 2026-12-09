@@ -30,6 +30,7 @@ extension Guide {
     | 13 | `destination_unreachable`, `unsupported_destination`, `message_not_found` | Fix the ID or destination name. Do not retry unchanged. For `message_not_found` on a thread, check that you passed the parent `ts`. For `destination_unreachable`, inspect `error.details.reason` for `archived` or `not_a_member` when present. |
     | 14 | `rate_limited` | Wait `error.details.retryAfter` seconds if present, else 30 s, then retry. |
     | 15 | `unsafe_text`, `write_not_allowed`, `file_rejected` | Change the input. `write_not_allowed` means the config restricts writes to saved destinations. Ask the human before adding one. |
+    | 16 | `policy_denied` | The human restricted this workspace or conversation in SlackRemote. Do not retry or route around it; tell the human what was refused using `error.details` (`reason`, `team`, and `conversation` when present). |
     | 17 | `send_unconfirmed`, `reaction_unconfirmed`, `upload_unconfirmed` | **Do not retry blindly.** The write may have happened. `read` the conversation (or thread) and look for it first. |
     | 18 | `timeout` | Retry with a larger `--timeout`, or for `watch` with `result.matched`, treat as “no match in time” if zero or an unmet count otherwise. |
     | 19 | `partial_result` | Rows are in the error envelope's `result`. Rerun with `--allow-partial` for a successful envelope with available rows, or a larger `--timeout` if you need all of them. |

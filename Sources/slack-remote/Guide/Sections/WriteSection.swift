@@ -4,6 +4,7 @@ extension Guide {
     - Test with `--dry-run` first when unsure of a destination. It runs preflight without posting.
     - Never pass `--allow-broadcast` for `@here`, `@channel` or `@everyone` unless the human explicitly asked for it.
     - Exit 17 means “maybe posted”. Verify before retrying (see `output`).
+    - `policy_denied` (exit 16) means the human restricted this workspace or conversation in SlackRemote. Do not retry, do not look for another route to the same conversation, and tell the human what was refused using `.error.details`.
     - Prefer replying in a thread with `reply --thread PARENT_TS` to adding top-level noise.
 
     ```sh
