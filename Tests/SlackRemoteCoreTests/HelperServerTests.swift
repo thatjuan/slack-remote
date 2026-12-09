@@ -7,7 +7,7 @@ struct HelperServerTests {
     private static let version = "test-version"
 
     @Test func routesTypedCalls() throws {
-        try withServer(callHandler: { call, _, _, _ in
+        try withServer(callHandler: { call, _, _, _, _ in
             .init(stdout: Data(call.command.utf8), stderr: Data("test stderr".utf8), status: 3)
         }) { server, socket in
             try socket.send(.call(call()))
@@ -25,7 +25,7 @@ struct HelperServerTests {
         let first = Data("{\"type\":\"message\"}\n".utf8)
         let second = Data("{\"type\":\"reaction\"}\n".utf8)
         defer { ready.finish() }
-        try withServer(callHandler: { _, _, _, emit in
+        try withServer(callHandler: { _, _, _, _, emit in
             do {
                 try emit(first)
                 try emit(second)
@@ -60,7 +60,7 @@ struct HelperServerTests {
     @Test(arguments: [SIGINT, SIGTERM, SIGHUP])
     func cancelsCallAndReturnsInterrupted(_ signal: Int32) throws {
         let cancelled = DispatchSemaphore(value: 0)
-        try withServer(callHandler: { _, _, cancellation, emit in
+        try withServer(callHandler: { _, _, _, cancellation, emit in
             do { try await Task.sleep(for: .seconds(30)) }
             catch {
                 #expect(cancellation.signal == signal)
@@ -87,7 +87,7 @@ struct HelperServerTests {
     }
 
     private func withServer(
-        callHandler: @escaping HelperServer.CallHandler = { _, _, _, _ in .init(status: 0) },
+        callHandler: @escaping HelperServer.CallHandler = { _, _, _, _, _ in .init(status: 0) },
         _ work: (HelperServer, HelperSocket) throws -> Void
     ) throws {
         let files = FileManager.default

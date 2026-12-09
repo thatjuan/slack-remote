@@ -3,30 +3,51 @@ import SlackRemoteCore
 import SlackRemoteWeb
 import SwiftUI
 
+enum SettingsTab: Hashable {
+    case workspaces
+    case safeMode
+    case activity
+}
+
 /// Hosts the SwiftUI Settings window and notifies the menu when closed so the app returns to `.accessory`.
 @MainActor
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let finished: () -> Void
     private let workspacesModel: WorkspacesModel
+    private let tabSelection: SettingsTabSelection
 
     init(settings: SettingsStore, pool: SessionPool?,
+         activityLog: ActivityLog?, activityLogError: String?,
+         initialTab: SettingsTab = .workspaces,
          loadChannels: @escaping (TeamID) async throws -> [ChannelsResult.Row],
          finished: @escaping () -> Void) {
         self.finished = finished
         self.workspacesModel = WorkspacesModel(records: pool?.records ?? [])
-        let rootView = SettingsView(settings: settings, workspaces: workspacesModel, loadChannels: loadChannels)
+        self.tabSelection = SettingsTabSelection(selected: initialTab)
+        let rootView = SettingsView(
+            settings: settings,
+            workspaces: workspacesModel,
+            tabSelection: tabSelection,
+            activityLog: activityLog,
+            activityLogError: activityLogError,
+            loadChannels: loadChannels
+        )
         let hosting = NSHostingController(rootView: rootView)
         let window = NSWindow(contentViewController: hosting)
         window.title = "SlackRemote Settings"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 680, height: 460))
-        window.contentMinSize = NSSize(width: 560, height: 380)
+        window.setContentSize(NSSize(width: 860, height: 520))
+        window.contentMinSize = NSSize(width: 640, height: 400)
         window.center()
         super.init(window: window)
         window.delegate = self
     }
 
     required init?(coder: NSCoder) { nil }
+
+    func selectTab(_ tab: SettingsTab) {
+        tabSelection.selected = tab
+    }
 
     func reloadWorkspaces(from records: [AccountRecord]) {
         workspacesModel.update(records: records)
@@ -41,6 +62,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         finished()
+    }
+}
+
+@MainActor
+private final class SettingsTabSelection: ObservableObject {
+    @Published var selected: SettingsTab
+
+    init(selected: SettingsTab) {
+        self.selected = selected
     }
 }
 
@@ -72,21 +102,31 @@ final class WorkspacesModel: ObservableObject {
 private struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
     @ObservedObject var workspaces: WorkspacesModel
+    @ObservedObject var tabSelection: SettingsTabSelection
+    let activityLog: ActivityLog?
+    let activityLogError: String?
     let loadChannels: (TeamID) async throws -> [ChannelsResult.Row]
 
     var body: some View {
-        TabView {
+        TabView(selection: $tabSelection.selected) {
             WorkspacesSettingsTab(settings: settings, workspaces: workspaces, loadChannels: loadChannels)
                 .tabItem {
                     Label("Workspaces", systemImage: "building.2")
                 }
+                .tag(SettingsTab.workspaces)
             SafeModeSettingsTab(settings: settings)
                 .tabItem {
                     Label("Safe Mode", systemImage: "checkmark.shield")
                 }
+                .tag(SettingsTab.safeMode)
+            ActivityView(settings: settings, activityLog: activityLog, loadFailureMessage: activityLogError)
+                .tabItem {
+                    Label("Activity", systemImage: "list.bullet.rectangle")
+                }
+                .tag(SettingsTab.activity)
         }
         .padding()
-        .frame(minWidth: 560, minHeight: 380)
+        .frame(minWidth: 640, minHeight: 400)
     }
 }
 

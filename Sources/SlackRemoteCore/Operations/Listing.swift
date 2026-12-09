@@ -62,6 +62,9 @@ public struct ChannelsRequest: RemoteOperation, Equatable {
             let access: ChannelsResult.Row.Access = policy.isReadOnly(channel.id, in: api.team) ? .readOnly : .full
             return ChannelsResult.Row(channel, viewer: api.user, names: names, access: access)
         }
+        for row in rows {
+            await context.conversations.cacheName(row.name, for: Destination(team: api.team, conversation: row.id))
+        }
         return try ChannelsResult(team: api.team, source: source, complete: page.complete,
                                   stopReason: page.stopReason, pages: page.pages, channels: rows)
             .returningPartial(allowPartial)

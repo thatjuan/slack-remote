@@ -1,10 +1,34 @@
 import Foundation
 
+/// How one CLI call appears in the local activity log.
+public struct ActivityDescription: Sendable, Equatable {
+    public enum Kind: String, Sendable, CaseIterable {
+        case read, write, account, system
+    }
+
+    public let kind: Kind
+    public let conversation: ConversationID?
+    public let conversationName: String?
+    public let summary: String
+    public let resultJSON: String?
+
+    public init(kind: Kind, conversation: ConversationID? = nil, conversationName: String? = nil,
+                summary: String, resultJSON: String? = nil) {
+        self.kind = kind
+        self.conversation = conversation
+        self.conversationName = conversationName
+        self.summary = summary
+        self.resultJSON = resultJSON
+    }
+}
+
 /// One CLI command's typed request, executed in the helper.
 public protocol RemoteOperation: Codable, Sendable {
     associatedtype Output: Encodable & Sendable
     static var streamsOutput: Bool { get }
     func run(in context: OperationContext) async throws -> Output
+    /// How this call appears in the activity log. `output` is nil when the call failed.
+    func describe(_ output: Output?, config: Config?) -> ActivityDescription
 }
 
 public extension RemoteOperation {

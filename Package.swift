@@ -14,6 +14,7 @@ let package = Package(
     targets: [
         .target(name: "SlackRemoteCore", linkerSettings: [
             .linkedFramework("Security"),
+            .linkedLibrary("sqlite3"),
         ]),
         .executableTarget(name: "slack-remote", dependencies: [
             "SlackRemoteCore",

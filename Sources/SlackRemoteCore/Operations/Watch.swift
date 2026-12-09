@@ -38,18 +38,25 @@ public struct WatchRequest: RemoteOperation, Equatable {
 
         let end = duration.map { ContinuousClock.now + clockDuration($0) }
         let output = WatchOutput(emit: emit, count: count, end: end)
-        let summary = try await withThrowingTaskGroup(of: Void.self) { group in
-            for watch in subscriptions {
-                group.addTask {
-                    try await consume(watch, startedAt: startedAt, matching: matcher, output: output, context: context)
+        let summary: WatchSummary
+        do {
+            summary = try await withThrowingTaskGroup(of: Void.self) { group in
+                for watch in subscriptions {
+                    group.addTask {
+                        try await consume(watch, startedAt: startedAt, matching: matcher, output: output, context: context)
+                    }
                 }
+                if let end {
+                    group.addTask { try await Task.sleep(until: end, tolerance: .zero, clock: .continuous) }
+                }
+                defer { group.cancelAll() }
+                _ = try await group.next()
+                return await output.finish()
             }
-            if let end {
-                group.addTask { try await Task.sleep(until: end, tolerance: .zero, clock: .continuous) }
-            }
-            defer { group.cancelAll() }
-            _ = try await group.next()
-            return await output.finish()
+        } catch is CancellationError {
+            throw OperationFailure(error: .interrupted, result: await output.finish())
+        } catch RemoteError.interrupted {
+            throw OperationFailure(error: .interrupted, result: await output.finish())
         }
         if let count, summary.matched < count {
             throw OperationFailure(error: .timeout, result: summary)
