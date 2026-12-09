@@ -9,6 +9,7 @@ final class SettingsStore: ObservableObject {
     private let fileURL: URL
     private let snapshot: OSAllocatedUnfairLock<AppSettings>
     var onChange: (() -> Void)?
+    var onRetentionChange: ((Int?) -> Void)?
 
     init(settings: AppSettings, fileURL: URL = AppSettings.fileURL) {
         self.settings = settings
@@ -26,9 +27,15 @@ final class SettingsStore: ObservableObject {
         snapshot.withLock { SafeModeStatus(enabled: $0.safeMode, timeout: $0.approvalTimeout) }
     }
 
+    /// Thread-safe snapshot of the current activity retention period in days (`nil` means keep forever).
+    nonisolated var currentActivityRetentionDays: Int? {
+        snapshot.withLock { $0.activityRetentionDays }
+    }
+
     var access: AccessPolicy { settings.access }
     var safeMode: Bool { settings.safeMode }
     var approvalTimeout: Double { settings.approvalTimeout }
+    var activityRetentionDays: Int? { settings.activityRetentionDays }
 
     func workspaceAccess(for team: TeamID) -> AccessPolicy.WorkspaceAccess {
         settings.access.workspaces[team]?.access ?? .full
@@ -36,14 +43,18 @@ final class SettingsStore: ObservableObject {
 
     /// Applies an edit, writes it atomically to disk, and publishes the updated state.
     func update(_ mutate: (inout AppSettings) -> Void) throws {
-        var next = settings
+        let previous = settings
+        var next = previous
         mutate(&next)
-        guard next != settings else { return }
+        guard next != previous else { return }
         try next.save(to: fileURL)
         let updated = next
         settings = updated
         snapshot.withLock { $0 = updated }
         onChange?()
+        if updated.activityRetentionDays != previous.activityRetentionDays {
+            onRetentionChange?(updated.activityRetentionDays)
+        }
     }
 
     func setSafeMode(_ enabled: Bool) throws {
@@ -52,6 +63,10 @@ final class SettingsStore: ObservableObject {
 
     func setApprovalTimeout(_ timeout: Double) throws {
         try update { $0.approvalTimeout = timeout }
+    }
+
+    func setActivityRetentionDays(_ days: Int?) throws {
+        try update { $0.activityRetentionDays = days }
     }
 
     func setWorkspaceAccess(_ access: AccessPolicy.WorkspaceAccess, for team: TeamID) throws {

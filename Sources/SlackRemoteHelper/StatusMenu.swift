@@ -23,6 +23,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let engine: Engine
     private let activation: AppActivation
     private let approvals: ApprovalCenter
+    private let activityLog: ActivityLog?
+    private let activityLogError: String?
     private let signInWindowID = UUID()
     private let settingsWindowID = UUID()
     private var isReady = false
@@ -33,13 +35,16 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let menu = NSMenu()
 
     init(server: HelperServer, pool: SessionPool?, settings: SettingsStore?, engine: Engine,
-         activation: AppActivation, approvals: ApprovalCenter) {
+         activation: AppActivation, approvals: ApprovalCenter,
+         activityLog: ActivityLog? = nil, activityLogError: String? = nil) {
         self.server = server
         self.pool = pool
         self.settings = settings
         self.engine = engine
         self.activation = activation
         self.approvals = approvals
+        self.activityLog = activityLog
+        self.activityLogError = activityLogError
         super.init()
         menu.delegate = self
         statusItem.menu = menu
@@ -110,6 +115,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let safeModeItem = addAction("Safe Mode", action: #selector(toggleSafeMode), to: menu)
         safeModeItem.state = settings?.safeMode == true ? .on : .off
         safeModeItem.isEnabled = settings != nil
+        let activityItem = addAction("Activity Log…", action: #selector(openActivityLog), to: menu)
+        activityItem.isEnabled = settings != nil
         let settingsItem = menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
         settingsItem.isEnabled = settings != nil
@@ -207,11 +214,22 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     @objc func openSettings() {
+        openSettingsWindow(initialTab: .workspaces, switchToTab: nil)
+    }
+
+    @objc func openActivityLog() {
+        openSettingsWindow(initialTab: .activity, switchToTab: .activity)
+    }
+
+    private func openSettingsWindow(initialTab: SettingsTab, switchToTab: SettingsTab?) {
         guard let settings else { return }
         if settingsWindow == nil {
             settingsWindow = SettingsWindowController(
                 settings: settings,
                 pool: pool,
+                activityLog: activityLog,
+                activityLogError: activityLogError,
+                initialTab: initialTab,
                 loadChannels: { [weak self] team in
                     guard let engine = self?.engine else { throw RemoteError.sessionUnavailable }
                     return try await engine.channels(for: team)
@@ -221,6 +239,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                     if let id = self?.settingsWindowID { self?.activation.release(id: id) }
                 }
             )
+        } else if let switchToTab {
+            settingsWindow?.selectTab(switchToTab)
         }
         guard settingsWindow != nil else { return }
         activation.retain(id: settingsWindowID, deferToNextRunLoop: true) { [weak self] in

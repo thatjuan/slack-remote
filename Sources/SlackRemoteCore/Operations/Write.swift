@@ -62,6 +62,7 @@ public struct WritePreview: Encodable, Sendable {
 struct WritePreflight {
     let destination: Destination
     let api: SlackAPI
+    let conversations: ConversationDirectory
 
     private struct ConversationInfo: Decodable {
         struct Channel: Decodable {
@@ -89,6 +90,7 @@ struct WritePreflight {
     init(_ target: WriteTarget, in context: OperationContext) async throws {
         destination = try target.resolve(using: context.config)
         api = try await context.api(destination.team)
+        conversations = context.conversations
         try context.policy().check(.write, team: destination.team, conversation: destination.conversation)
         try context.config?.requireWriteAllowed(to: destination)
     }
@@ -114,6 +116,7 @@ struct WritePreflight {
                 throw RemoteError.messageNotFound
             }
         }
+        await conversations.cacheName(info.channel.name, for: destination)
         return info.channel.name
     }
 

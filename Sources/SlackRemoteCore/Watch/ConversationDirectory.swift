@@ -14,9 +14,33 @@ public actor ConversationDirectory {
         let expires: Date
     }
 
+    private struct CachedName {
+        let name: String
+        let expires: Date
+    }
+
     private var entries: [Destination: Entry] = [:]
+    private var names: [Destination: CachedName] = [:]
 
     public init() {}
+
+    /// Returns a cached conversation name without making any Slack request.
+    public func cachedName(for destination: Destination) -> String? {
+        let now = Date()
+        if let entry = entries[destination], entry.expires > now, let name = entry.info.name, !name.isEmpty {
+            return name
+        }
+        if let cached = names[destination], cached.expires > now {
+            return cached.name
+        }
+        return nil
+    }
+
+    /// Records a conversation name already fetched during an operation for activity log display.
+    func cacheName(_ name: String?, for destination: Destination) {
+        guard let name, !name.isEmpty else { return }
+        names[destination] = CachedName(name: name, expires: Date().addingTimeInterval(3600))
+    }
 
     func info(for conversation: ConversationID, using api: SlackAPI, verify: Bool = false) async throws -> Info {
         let destination = Destination(team: api.team, conversation: conversation)

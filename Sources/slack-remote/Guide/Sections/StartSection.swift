@@ -14,6 +14,8 @@ extension Guide {
     4. Run `slack-remote dest list` to see saved destinations. Prefer `--dest NAME` where supported. Use the placeholder IDs in this guide as examples and substitute the actual IDs before running commands.
     5. Run `slack-remote <command> --help` for exact flags. Run `slack-remote --version` for the CLI version.
 
+    SlackRemote records each command, including its text and workspace, in a local activity log for the human to review.
+
     Doctor returns checks in order, starting with the helper version, then account counts, then one `session:<TEAM>` check per recorded workspace. Inspect `.result.checks[]` with `jq`. On failure, the checks and the first error go to stderr when available. An unreachable helper can fail before producing checks.
 
     ```json

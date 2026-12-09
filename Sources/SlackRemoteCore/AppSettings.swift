@@ -11,15 +11,21 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var safeMode = false
     /// How long a write waits for a decision before it is denied.
     public var approvalTimeout: Double = 300
-    // The activity log issue adds its fields here, with defaults,
-    // so older files keep decoding.
+    /// Days to keep activity entries. nil keeps them until the user clears the log.
+    public var activityRetentionDays: Int? = 30
+
+    private enum CodingKeys: String, CodingKey {
+        case version, access, safeMode, approvalTimeout, activityRetentionDays
+    }
 
     public init(version: Int = 1, access: AccessPolicy = AccessPolicy(),
-                safeMode: Bool = false, approvalTimeout: Double = 300) {
+                safeMode: Bool = false, approvalTimeout: Double = 300,
+                activityRetentionDays: Int? = 30) {
         self.version = version
         self.access = access
         self.safeMode = safeMode
         self.approvalTimeout = approvalTimeout
+        self.activityRetentionDays = activityRetentionDays
     }
 
     public init(from decoder: Decoder) throws {
@@ -28,6 +34,21 @@ public struct AppSettings: Codable, Equatable, Sendable {
         access = try container.decodeIfPresent(AccessPolicy.self, forKey: .access) ?? AccessPolicy()
         safeMode = try container.decodeIfPresent(Bool.self, forKey: .safeMode) ?? false
         approvalTimeout = try container.decodeIfPresent(Double.self, forKey: .approvalTimeout) ?? 300
+        if container.contains(.activityRetentionDays) {
+            activityRetentionDays = try container.decodeIfPresent(Int.self, forKey: .activityRetentionDays)
+        } else {
+            activityRetentionDays = 30
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(version, forKey: .version)
+        try container.encode(access, forKey: .access)
+        try container.encode(safeMode, forKey: .safeMode)
+        try container.encode(approvalTimeout, forKey: .approvalTimeout)
+        // Encode explicit null when nil so Forever is distinguished from an older file missing this key.
+        try container.encode(activityRetentionDays, forKey: .activityRetentionDays)
     }
 
     /// Loads private settings from disk; a missing file returns defaults, while an unreadable or invalid file fails closed.
@@ -63,7 +84,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     }
 
     private func validate() throws {
-        guard version == 1, approvalTimeout.isFinite, approvalTimeout > 0 else { throw RemoteError.configInvalid }
+        let validRetention = activityRetentionDays.map { $0 > 0 } ?? true
+        guard version == 1, approvalTimeout.isFinite, approvalTimeout > 0, validRetention else {
+            throw RemoteError.configInvalid
+        }
     }
 }
 

@@ -70,6 +70,12 @@ Change workspace access from each workspace's submenu in the SlackRemote menu ba
 
 Turn on **Safe Mode** from the SlackRemote menu bar or the **Safe Mode** tab in **Settings…** (`⌘,`) to require approval before any write reaches Slack. While it is on, the menu bar icon changes to a shield and every `send`, `reply`, `react`, `upload`, and `accounts remove` command opens an approval panel showing the account, destination, and full text before sending (`--dry-run` never asks for approval). Denying, closing the panel, interrupting the CLI, or letting the approval timeout pass leaves Slack untouched and exits with status 16 (`approval_denied`) or 130 (`interrupted`).
 
+## Activity log
+
+SlackRemote.app records every command that runs through `slack-remote` in a private local SQLite database at `~/Library/Application Support/slack-remote/activity.sqlite`: time and duration, calling program and PID, workspace and user, conversation, summary, safe-mode approval decision, exit status or error code, request JSON, and write receipts. Reads record only counts (`Read 50 messages`), never message text, search matches, or member lists; writes record their own text.
+
+Open **Activity Log…** from the SlackRemote menu bar (or the **Activity** tab in **Settings…**) to filter, search, inspect entries, change how long entries are kept (1 day to Forever, default 30 days), or clear the log. Agents cannot read or clear the log through the CLI, and you can inspect `activity.sqlite` directly with `sqlite3`.
+
 ## Commands
 
 | Command | Purpose |

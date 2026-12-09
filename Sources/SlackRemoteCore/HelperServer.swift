@@ -13,7 +13,7 @@ public final class CancellationSignal: Sendable {
 
 public final class HelperServer: @unchecked Sendable {
     public typealias CallHandler = @Sendable (
-        HelperProtocol.Call, FileHandle?, CancellationSignal, @escaping @Sendable (Data) throws -> Void
+        HelperProtocol.Call, FileHandle?, ClientProcess?, CancellationSignal, @escaping @Sendable (Data) throws -> Void
     ) async -> Reply
 
     public struct Reply: Sendable {
@@ -145,6 +145,7 @@ public final class HelperServer: @unchecked Sendable {
                 try connection.send(.rejected("version_mismatch"))
                 return
             }
+            let client = Self.peerProcess(connection.descriptor)
 
             let done = DispatchSemaphore(value: 0)
             let result = OSAllocatedUnfairLock<Reply?>(initialState: nil)
@@ -161,7 +162,7 @@ public final class HelperServer: @unchecked Sendable {
                     guard result.withLock({ $0 == nil }) else { throw RemoteError.interrupted }
                 }
             }
-            let task = Task { complete(await callHandler(call, file, cancellation, emit)) }
+            let task = Task { complete(await callHandler(call, file, client, cancellation, emit)) }
             DispatchQueue.global(qos: .userInitiated).async {
                 // This queue owns reads after the initial call. Disconnecting unblocks it.
                 defer { task.cancel() }
@@ -226,5 +227,15 @@ public final class HelperServer: @unchecked Sendable {
             return false
         }
         return SecCodeCheckValidity(peer, [], peerRequirement) == errSecSuccess
+    }
+
+    private static func peerProcess(_ socket: Int32) -> ClientProcess? {
+        var pid: pid_t = 0
+        var size = socklen_t(MemoryLayout.size(ofValue: pid))
+        guard getsockopt(socket, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0,
+              size == MemoryLayout.size(ofValue: pid), pid > 0 else {
+            return nil
+        }
+        return ClientProcess.resolve(peerPID: pid)
     }
 }
