@@ -74,6 +74,7 @@ struct InstructionsTests {
             .rateLimited(retryAfter: 30), .messageNotFound, .slackAPI(method: "test", error: "test"),
             .helperUnavailable, .signInCancelled,
             .policyDenied(reason: .workspaceLocked, team: TeamID("T0123ABCD")!, conversation: nil),
+            .approvalDenied(reason: .denied),
         ]
 
         for error in errors {

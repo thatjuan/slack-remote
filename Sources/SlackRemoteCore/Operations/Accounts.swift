@@ -51,6 +51,17 @@ public struct AccountsRemoveRequest: RemoteOperation, Equatable {
     }
 
     public func run(in context: OperationContext) async throws -> Output {
+        let accounts = await context.allAccounts()
+        guard let account = accounts.first(where: { $0.id == id }),
+              let first = account.teams.first else {
+            throw RemoteError.noAccount(team: nil)
+        }
+        try context.policy().checkRemoval(of: account)
+        let names = account.teams.map(\.name).joined(separator: ", ")
+        let request = ApprovalRequest(command: "accounts remove", team: first.id, teamName: first.name,
+                                      userName: first.userName,
+                                      summary: "remove account and sign out of \(names)")
+        _ = try await context.approve(request)
         try await context.ui.remove(id)
         return Output(removed: true)
     }

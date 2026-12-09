@@ -80,7 +80,11 @@ public struct OperationContext: Sendable {
     public let upload: FileUpload?
     public let helperVersion: String
     public let accounts: @Sendable () async -> [AccountRecord]
+    public let allAccounts: @Sendable () async -> [AccountRecord]
     public let policy: @Sendable () -> AccessPolicy
+    public let safeMode: SafeModeStatus
+    /// Waits for the user's decision when safe mode is on. Returns the deadline for the write that follows.
+    public let approve: @Sendable (ApprovalRequest) async throws -> Date
     public let api: @Sendable (TeamID?) async throws -> SlackAPI
     public let apiUntil: @Sendable (TeamID?, Date) async throws -> SlackAPI
     public let emit: (@Sendable (Data) throws -> Void)?
@@ -93,7 +97,10 @@ public struct OperationContext: Sendable {
 
     public init(deadline: Date, config: Config?, file: FileHandle? = nil, upload: FileUpload? = nil, helperVersion: String,
                 accounts: @escaping @Sendable () async -> [AccountRecord],
+                allAccounts: (@Sendable () async -> [AccountRecord])? = nil,
                 policy: @escaping @Sendable () -> AccessPolicy = { AccessPolicy() },
+                safeMode: SafeModeStatus = SafeModeStatus(),
+                approve: (@Sendable (ApprovalRequest) async throws -> Date)? = nil,
                 api: @escaping @Sendable (TeamID?) async throws -> SlackAPI,
                 apiUntil: (@Sendable (TeamID?, Date) async throws -> SlackAPI)? = nil,
                 users: @escaping @Sendable (TeamID) async -> UserDirectory = { _ in UserDirectory() },
@@ -111,7 +118,10 @@ public struct OperationContext: Sendable {
         self.upload = upload
         self.helperVersion = helperVersion
         self.accounts = accounts
+        self.allAccounts = allAccounts ?? accounts
         self.policy = policy
+        self.safeMode = safeMode
+        self.approve = approve ?? { _ in deadline }
         self.api = api
         self.apiUntil = apiUntil ?? { team, _ in try await api(team) }
         self.conversations = conversations

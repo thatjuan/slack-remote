@@ -18,13 +18,16 @@ MainActor.assumeIsolated {
     } else {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        let activation = AppActivation()
+        let approvals = ApprovalCenter(activation: activation)
         let pool = (try? AccountStore.load()).map { SessionPool(file: $0) }
         let settings = (try? AppSettings.load()).map { SettingsStore(settings: $0) }
-        let engine = Engine(pool: pool, settings: settings)
+        let engine = Engine(pool: pool, settings: settings, approvals: approvals)
         if let server = try? HelperServer(callHandler: { call, file, _, emit in
             await engine.perform(call, file: file, emit: emit)
         }) {
-            let statusMenu = StatusMenu(server: server, pool: pool, settings: settings, engine: engine)
+            let statusMenu = StatusMenu(server: server, pool: pool, settings: settings, engine: engine,
+                                        activation: activation, approvals: approvals)
             installMainMenu(settingsTarget: statusMenu, settingsAction: #selector(StatusMenu.openSettings),
                             settingsEnabled: settings != nil)
             engine.useMenu(statusMenu)

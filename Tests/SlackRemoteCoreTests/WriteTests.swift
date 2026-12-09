@@ -41,6 +41,8 @@ struct WriteTests {
         _ transport: StubTransport, unavailable: Bool = false, file: FileHandle? = nil,
         allowed: Bool = true, timeout: Double = 10, upload: FileUpload? = nil,
         policy: AccessPolicy = AccessPolicy(),
+        approve: (@Sendable (ApprovalRequest) async throws -> Date)? = nil,
+        apiUntil: (@Sendable (TeamID?, Date) async throws -> SlackAPI)? = nil,
         warn: @escaping @Sendable (String) -> Void = { _ in }
     ) -> OperationContext {
         var settings = Config()
@@ -54,12 +56,16 @@ struct WriteTests {
             .init(id: Self.team, name: "Acme", url: URL(string: "https://acme.slack.com")!,
                   user: Self.user, userName: "Ada"),
         ], state: .active, addedAt: Date())
-        return OperationContext(deadline: deadline, config: settings, file: file, upload: upload,
-                                helperVersion: "2.0.0", accounts: { [record] }, policy: { policy }, api: { team in
+        let makeAPI: @Sendable (TeamID?, Date) async throws -> SlackAPI = { team, until in
             #expect(team == Self.team)
             if unavailable { throw RemoteError.noAccount(team: team) }
-            return SlackAPI(team: Self.team, user: Self.user, transport: transport, deadline: deadline)
-        }, ui: AccountUI(add: { _, _ in nil }, remove: { _ in }), warn: warn)
+            return SlackAPI(team: Self.team, user: Self.user, transport: transport, deadline: until)
+        }
+        return OperationContext(deadline: deadline, config: settings, file: file, upload: upload,
+                                helperVersion: "2.0.0", accounts: { [record] }, policy: { policy },
+                                approve: approve, api: { team in try await makeAPI(team, deadline) },
+                                apiUntil: apiUntil ?? makeAPI,
+                                ui: AccountUI(add: { _, _ in nil }, remove: { _ in }), warn: warn)
     }
 
     @Test func dryRunFailsOnReadOnlyConversationBeforeContactingSlack() async throws {
@@ -303,6 +309,140 @@ struct WriteTests {
                 "conversations.info", "files.getUploadURLExternal", "files.completeUploadExternal",
             ])
         }
+    }
+
+    @Test func deniedSendMakesNoPostCall() async {
+        let transport = StubTransport([response(info)])
+        let ctx = context(transport, approve: { _ in
+            throw RemoteError.approvalDenied(reason: .denied)
+        })
+        await #expect(throws: RemoteError.approvalDenied(reason: .denied)) {
+            _ = try await SendRequest(target: target, text: text).run(in: ctx)
+        }
+        #expect(await transport.calls.map(\.method) == ["conversations.info"])
+    }
+
+    @Test func approvedSendUsesReturnedDeadline() async throws {
+        let transport = StubTransport([response(info), response(#"{"ok":true,"ts":"\#(root)"}"#)])
+        let freshDeadline = Date().addingTimeInterval(120)
+        let observedDeadline = OSAllocatedUnfairLock<Date?>(initialState: nil)
+        let ctx = context(
+            transport,
+            timeout: 1,
+            approve: { _ in freshDeadline },
+            apiUntil: { team, until in
+                #expect(team == Self.team)
+                observedDeadline.withLock { $0 = until }
+                return SlackAPI(team: Self.team, user: Self.user, transport: transport, deadline: until)
+            }
+        )
+        let result = try await SendRequest(target: target, text: text).run(in: ctx)
+        guard case .completed(let receipt) = result else { Issue.record("Expected a send receipt"); return }
+        #expect(receipt.ts == root)
+        #expect(observedDeadline.withLock { $0 } == freshDeadline)
+    }
+
+    @Test func dryRunNeverCallsApprove() async throws {
+        let transport = StubTransport([response(info), response(info), rootInfo(), response(info),
+                                       response(info), rootInfo()])
+        let approveCalled = OSAllocatedUnfairLock(initialState: false)
+        let approve: @Sendable (ApprovalRequest) async throws -> Date = { _ in
+            approveCalled.withLock { $0 = true }
+            throw RemoteError.approvalDenied(reason: .denied)
+        }
+        _ = try await SendRequest(target: target, text: text, dryRun: true)
+            .run(in: context(transport, approve: approve))
+        _ = try await ReplyRequest(target: target, thread: root, text: text, dryRun: true)
+            .run(in: context(transport, approve: approve))
+        _ = try await ReactRequest(target: target, ts: root, emoji: "+1", dryRun: true)
+            .run(in: context(transport, approve: approve))
+        try await withFile(Data("file".utf8)) { file in
+            _ = try await UploadRequest(target: target, fileName: "file.txt", thread: root, dryRun: true)
+                .run(in: context(transport, file: file, approve: approve))
+        }
+        #expect(!approveCalled.withLock { $0 })
+    }
+
+    @Test func deniedUploadNeverRequestsSlotOrUploads() async throws {
+        try await withFile(Data("file".utf8)) { file in
+            let transport = StubTransport([response(info), rootInfo()])
+            let uploadCalled = OSAllocatedUnfairLock(initialState: false)
+            let captured = OSAllocatedUnfairLock<ApprovalRequest?>(initialState: nil)
+            let ctx = context(
+                transport,
+                file: file,
+                upload: { _, _, _, _, _, _ in uploadCalled.withLock { $0 = true } },
+                approve: { request in
+                    captured.withLock { $0 = request }
+                    throw RemoteError.approvalDenied(reason: .denied)
+                }
+            )
+            await #expect(throws: RemoteError.approvalDenied(reason: .denied)) {
+                _ = try await UploadRequest(target: target, fileName: "file.txt", text: "caption", thread: root)
+                    .run(in: ctx)
+            }
+            #expect(await transport.calls.map(\.method) == ["conversations.info", "conversations.replies"])
+            #expect(!uploadCalled.withLock { $0 })
+            let request = try #require(captured.withLock { $0 })
+            #expect(request.command == "upload")
+            #expect(request.text == "caption")
+            #expect(request.attachment == "file.txt, 4 bytes")
+            #expect(request.summary == "upload file.txt (4 bytes)")
+        }
+    }
+
+    @Test func approvedUploadUsesReturnedDeadlineForSlotAndTransfer() async throws {
+        try await withFile(Data("file".utf8)) { file in
+            let slot = response(#"{"ok":true,"upload_url":"https://files.slack.com/upload/v1/example","file_id":"F001"}"#)
+            let share = response(#"{"ok":true,"file":{"shares":{"private":{"\#(Self.channel.rawValue)":[{"ts":"\#(reply)"}]}}}}"#)
+            let transport = StubTransport([response(info), slot, response(#"{"ok":true}"#), share])
+            let freshDeadline = Date().addingTimeInterval(120)
+            let apiDeadline = OSAllocatedUnfairLock<Date?>(initialState: nil)
+            let uploadDeadline = OSAllocatedUnfairLock<Date?>(initialState: nil)
+            let ctx = context(
+                transport,
+                file: file,
+                upload: { _, _, _, _, _, until in uploadDeadline.withLock { $0 = until } },
+                approve: { _ in freshDeadline },
+                apiUntil: { _, until in
+                    apiDeadline.withLock { $0 = until }
+                    return SlackAPI(team: Self.team, user: Self.user, transport: transport, deadline: until)
+                }
+            )
+            let result = try await UploadRequest(target: target, fileName: "file.txt").run(in: ctx)
+            guard case .completed(let receipt) = result else { Issue.record("Expected an upload receipt"); return }
+            #expect(receipt.fileId == "F001" && receipt.ts == reply)
+            #expect(apiDeadline.withLock { $0 } == freshDeadline)
+            #expect(uploadDeadline.withLock { $0 } == freshDeadline)
+        }
+    }
+
+    @Test func replyApprovalRequestCarriesFullTextThreadAndDryRunSummary() async throws {
+        let longText = String(repeating: "hello world ", count: 25)
+        let dryTransport = StubTransport([response(info), rootInfo()])
+        let dryResult = try await ReplyRequest(target: target, thread: root, text: longText, alsoSendToChannel: true,
+                                               dryRun: true).run(in: context(dryTransport))
+        guard case .dryRun(let preview) = dryResult else { Issue.record("Expected a reply preview"); return }
+
+        let transport = StubTransport([response(info), rootInfo(), response(#"{"ok":true,"ts":"\#(reply)"}"#)])
+        let captured = OSAllocatedUnfairLock<ApprovalRequest?>(initialState: nil)
+        let ctx = context(transport, approve: { request in
+            captured.withLock { $0 = request }
+            return Date().addingTimeInterval(30)
+        })
+        _ = try await ReplyRequest(target: target, thread: root, text: longText, alsoSendToChannel: true).run(in: ctx)
+        let request = try #require(captured.withLock { $0 })
+        #expect(request == ApprovalRequest(
+            command: "reply",
+            team: Self.team,
+            teamName: "Acme",
+            userName: "Ada",
+            conversation: Self.channel,
+            conversationName: "fixture",
+            thread: root,
+            summary: preview.plan[0],
+            text: longText
+        ))
     }
 
     /// Creates a regular fixture and keeps its descriptor open for the operation.
