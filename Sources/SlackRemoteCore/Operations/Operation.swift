@@ -52,6 +52,7 @@ public enum Operation: Codable, Equatable, Sendable {
     case edit(EditRequest)
     case delete(DeleteRequest)
     case upload(UploadRequest)
+    case createChannel(CreateChannelRequest)
     case download(DownloadRequest)
     case watch(WatchRequest)
 
@@ -73,6 +74,7 @@ public enum Operation: Codable, Equatable, Sendable {
         case .edit(let request): return request
         case .delete(let request): return request
         case .upload(let request): return request
+        case .createChannel(let request): return request
         case .download(let request): return request
         case .watch(let request): return request
         }

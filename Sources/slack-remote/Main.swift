@@ -10,7 +10,7 @@ struct SlackRemote: ParsableCommand {
         subcommands: [
             Instructions.self, Doctor.self, Whoami.self, Accounts.self, Dest.self,
             Read.self, Search.self, Channels.self, Members.self, People.self, Watch.self,
-            Send.self, Reply.self, React.self, Edit.self, Delete.self, Upload.self, Download.self,
+            Send.self, Reply.self, React.self, Edit.self, Delete.self, Upload.self, CreateChannel.self, Download.self,
         ]
     )
 }
