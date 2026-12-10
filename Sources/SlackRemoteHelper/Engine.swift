@@ -49,6 +49,7 @@ final class Engine {
     private let hasLoggedActivityError = OSAllocatedUnfairLock(initialState: false)
     private let startup: Task<Void, Error>
     private var retentionTask: Task<Void, Never>?
+    private var sessionKeeper: SessionKeeper?
     private let eventHub: EventHub?
     private let conversations = ConversationDirectory()
     private let sentMessages = SentMessages()
@@ -76,6 +77,7 @@ final class Engine {
         }
         startup = Task { try await pool?.start() }
         startRetentionPruning()
+        sessionKeeper = pool.map { SessionKeeper(engine: self, pool: $0) }
     }
 
     private struct RTMTicket: Decodable { let url: String }
@@ -358,8 +360,8 @@ final class Engine {
         }
     }
 
-    private static func apiWithTeam(for team: TeamID?, until deadline: Date, pool: SessionPool,
-                                    policy: (@Sendable () -> AccessPolicy)? = nil) throws -> (SlackAPI, AccountRecord.Team) {
+    static func apiWithTeam(for team: TeamID?, until deadline: Date, pool: SessionPool,
+                            policy: (@Sendable () -> AccessPolicy)? = nil) throws -> (SlackAPI, AccountRecord.Team) {
         let current = policy?() ?? AccessPolicy()
         let selection = try AccountSelection.resolve(team, in: pool.records, policy: current)
         let transport = WebTransport(pool: pool, accountID: selection.account.id)

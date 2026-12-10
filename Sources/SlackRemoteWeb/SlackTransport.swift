@@ -56,6 +56,15 @@ func slackCookies(in store: WKWebsiteDataStore, for url: URL, host: String) asyn
     }
 }
 
+/// Returns the `expiresDate` of the named `.slack.com` cookie in this profile without reading its value.
+@MainActor
+func slackCookieExpiry(named name: String, in store: WKWebsiteDataStore) async -> Date? {
+    await store.httpCookieStore.allCookies().first { cookie in
+        let domain = cookie.domain.lowercased()
+        return cookie.name == name && (domain == ".slack.com" || domain == "slack.com")
+    }?.expiresDate
+}
+
 func makeNativePostRequest(url: URL, form: [String: String], cookies: [HTTPCookie]) -> URLRequest {
     var request = URLRequest(url: url)
     request.httpMethod = "POST"

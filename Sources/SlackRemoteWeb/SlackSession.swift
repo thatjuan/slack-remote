@@ -33,6 +33,7 @@ struct LocalConfig: Decodable, Sendable {
 final class SlackSession: NSObject, WKNavigationDelegate {
     private var webView: WKWebView?
     var dataStore: WKWebsiteDataStore? { webView?.configuration.websiteDataStore }
+    var isRefreshing: Bool { refreshing != nil }
 
     private var pending: (navigation: WKNavigation, completion: CheckedContinuation<Void, Error>)?
     private var loading: Task<Void, Error>?
@@ -69,6 +70,15 @@ final class SlackSession: NSObject, WKNavigationDelegate {
     func localConfig() async throws -> LocalConfig {
         guard let webView else { throw SlackSessionError.navigationFailed }
         return try await LocalConfig.read(from: webView)
+    }
+
+    /// Reports whether `localConfig_v2` currently holds a non-empty token for the team.
+    func hasStoredToken(for team: TeamID) async -> Bool {
+        guard (try? await prepare()) != nil,
+              let token = try? await localConfig().teams[team.rawValue]?.token else {
+            return false
+        }
+        return !token.isEmpty
     }
 
     /// Prefer the idle document. A full client load can populate missing local storage.
