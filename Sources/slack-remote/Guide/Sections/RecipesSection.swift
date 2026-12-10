@@ -48,6 +48,19 @@ extension Guide {
       printf '%s\n' "$upload" | jq -r '.result.fileId'
     ```
 
+    ### Download attachments from recent messages
+
+    ```sh
+    mkdir -p attachments &&
+    slack-remote read --dest ops --limit 20 |
+      jq -r '.result.messages[].files[].id' |
+      while read -r id; do
+        slack-remote download --team "$TEAM_ID" --file "$id" --out "./attachments/$id"
+      done
+    ```
+
+    Name output files by ID: `name` comes from Slack and the CLI does not sanitize `--out`, so using it as a path is the caller's risk.
+
     ### React with ✅ when the task is done
 
     ```sh

@@ -27,6 +27,7 @@ public enum RemoteError: Error, Equatable {
     case networkUnavailable
     case rateLimited(retryAfter: Double)
     case messageNotFound
+    case fileNotFound
     case slackAPI(method: String, error: String)
     case helperUnavailable
     case signInCancelled
@@ -59,6 +60,7 @@ public enum RemoteError: Error, Equatable {
         case .networkUnavailable: return "network_unavailable"
         case .rateLimited: return "rate_limited"
         case .messageNotFound: return "message_not_found"
+        case .fileNotFound: return "file_not_found"
         case .slackAPI: return "slack_api_error"
         case .helperUnavailable: return "helper_unavailable"
         case .signInCancelled: return "sign_in_cancelled"
@@ -70,7 +72,8 @@ public enum RemoteError: Error, Equatable {
         case .internalError, .notImplemented: return 1
         case .helperVersionMismatch, .helperUnavailable: return 10
         case .sessionUnavailable, .networkUnavailable: return 11
-        case .destinationUnreachable, .destinationUnavailable, .unsupportedDestination, .messageNotFound: return 13
+        case .destinationUnreachable, .destinationUnavailable, .unsupportedDestination, .messageNotFound,
+             .fileNotFound: return 13
         case .rateLimited: return 14
         case .unsafeText, .writeNotAllowed, .fileRejected: return 15
         case .policyDenied, .approvalDenied: return 16
@@ -119,6 +122,7 @@ public enum RemoteError: Error, Equatable {
         case .networkUnavailable: return "Slack did not return a response."
         case .rateLimited: return "Slack's rate limit extends past the command deadline."
         case .messageNotFound: return "Slack could not find the requested message."
+        case .fileNotFound: return "Slack could not find the requested file."
         case .slackAPI: return "Slack returned an API error."
         case .helperUnavailable: return "SlackRemote.app is not running. Open it from ~/Applications."
         case .signInCancelled: return "The sign-in window closed before recording an account."

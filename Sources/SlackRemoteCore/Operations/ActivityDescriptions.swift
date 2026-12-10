@@ -238,6 +238,24 @@ extension UploadRequest {
     }
 }
 
+extension DownloadRequest {
+    public func describe(_ output: DownloadRequest.Receipt?, config: Config?) -> ActivityDescription {
+        let summary: String
+        if let output {
+            let label = output.name.flatMap { $0.isEmpty ? nil : $0 } ?? output.fileId
+            summary = "Downloaded \(label) (\(ActivitySummaryFormat.byteCount(output.size)))"
+        } else {
+            summary = "Download \(fileId)"
+        }
+        return ActivityDescription(
+            kind: .read,
+            conversation: nil,
+            summary: summary,
+            resultJSON: output.flatMap(ActivitySummaryFormat.encodeResult)
+        )
+    }
+}
+
 extension AccountsAddRequest {
     public func describe(_ output: AccountsAddRequest.Output?, config: Config?) -> ActivityDescription {
         let summary: String

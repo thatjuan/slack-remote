@@ -27,7 +27,7 @@ On failure, `warnings`, `result` and `error.details` may be absent. For example,
 
 ## Command effects
 
-Reading history, searching and listing conversations or people leaves Slack unchanged, including the unread state of conversations.
+Reading history, downloading files, searching and listing conversations or people leaves Slack unchanged, including the unread state of conversations.
 
 [`send`](commands/send.md) and [`reply`](commands/reply.md) post messages through Slack's Web API. [`react`](commands/react.md) adds an emoji reaction and [`upload`](commands/upload.md) shares a local file through the same API. All four check the account, write allowlist and conversation before changing Slack. A reply or threaded upload also checks the parent message.
 
@@ -45,7 +45,7 @@ Exit status 17 means Slack may have applied a write. Use the conversation or thr
 | 1 | `internal`, `not_implemented` |
 | 10 | `helper_unavailable`, `helper_version_mismatch` |
 | 11 | `session_unavailable`, `network_unavailable` |
-| 13 | `destination_unreachable`, `unsupported_destination`, `message_not_found` |
+| 13 | `destination_unreachable`, `unsupported_destination`, `message_not_found`, `file_not_found` |
 | 14 | `rate_limited` |
 | 15 | `unsafe_text`, `write_not_allowed`, `file_rejected` |
 | 16 | `policy_denied`, `approval_denied` |

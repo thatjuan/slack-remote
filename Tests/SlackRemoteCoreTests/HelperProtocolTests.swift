@@ -50,6 +50,7 @@ struct HelperProtocolTests {
         .accountsList(AccountsListRequest()),
         .accountsAdd(AccountsAddRequest(wait: true)),
         .accountsRemove(AccountsRemoveRequest(id: AccountID())),
+        .download(DownloadRequest(team: TeamID("T04JKELQC"), fileId: "F012AB3CDE4", path: "/tmp/report.pdf")),
     ])
     func roundTripsOperation(_ operation: SlackRemoteCore.Operation) throws {
         let payload = try JSONEncoder().encode(operation)
