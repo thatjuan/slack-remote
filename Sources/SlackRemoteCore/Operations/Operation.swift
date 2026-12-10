@@ -50,6 +50,7 @@ public enum Operation: Codable, Equatable, Sendable {
     case reply(ReplyRequest)
     case react(ReactRequest)
     case upload(UploadRequest)
+    case download(DownloadRequest)
     case watch(WatchRequest)
 
     public var body: any RemoteOperation {
@@ -68,6 +69,7 @@ public enum Operation: Codable, Equatable, Sendable {
         case .reply(let request): return request
         case .react(let request): return request
         case .upload(let request): return request
+        case .download(let request): return request
         case .watch(let request): return request
         }
     }
@@ -96,12 +98,17 @@ public struct AccountUI: Sendable {
     }
 }
 
+/// Writes Slack's file bytes into the passed descriptor from the helper. Returns the number of bytes written.
+public typealias FileDownload = @Sendable (_ team: TeamID, _ user: UserID, _ url: URL, _ file: FileHandle,
+                                           _ maxSize: Int64, _ expectedMimetype: String?, _ deadline: Date) async throws -> Int64
+
 /// Call-scoped dependencies for operations running in the helper.
 public struct OperationContext: Sendable {
     public let deadline: Date
     public let config: Config?
     public let file: FileHandle?
     public let upload: FileUpload?
+    public let download: FileDownload?
     public let helperVersion: String
     public let accounts: @Sendable () async -> [AccountRecord]
     public let allAccounts: @Sendable () async -> [AccountRecord]
@@ -119,7 +126,8 @@ public struct OperationContext: Sendable {
     public let ui: AccountUI
     public let warn: @Sendable (String) -> Void
 
-    public init(deadline: Date, config: Config?, file: FileHandle? = nil, upload: FileUpload? = nil, helperVersion: String,
+    public init(deadline: Date, config: Config?, file: FileHandle? = nil, upload: FileUpload? = nil,
+                download: FileDownload? = nil, helperVersion: String,
                 accounts: @escaping @Sendable () async -> [AccountRecord],
                 allAccounts: (@Sendable () async -> [AccountRecord])? = nil,
                 policy: @escaping @Sendable () -> AccessPolicy = { AccessPolicy() },
@@ -140,6 +148,7 @@ public struct OperationContext: Sendable {
         self.config = config
         self.file = file
         self.upload = upload
+        self.download = download
         self.helperVersion = helperVersion
         self.accounts = accounts
         self.allAccounts = allAccounts ?? accounts

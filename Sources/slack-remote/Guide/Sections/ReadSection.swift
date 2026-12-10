@@ -17,8 +17,14 @@ extension Guide {
     | `ts`, `threadTs`, `replyCount` | Message ID, parent ID, and reply count on a thread parent. A parent's `threadTs`, when present, equals its `ts`. Unavailable thread fields are `null`. |
     | `user`, `userName`, `botId`, `subtype` | Author ID, display label, bot ID and Slack subtype. Unavailable fields are `null`. |
     | `text`, `edited` | Stored Slack mrkdwn and whether Slack supplied edit metadata. |
-    | `files` | Attachments with `id` and optional `name`, `title`, `mimetype`, `size` in bytes and `permalink`. |
+    | `files` | Attachments with `id` and optional `name`, `title`, `mimetype`, `size` in bytes and `permalink`. Pass a file `id` to `download`. |
     | `reactions` | Each has `name`, total `count` and `reacted`, which reports whether Slack included the signed-in user among the reactors. |
+
+    ```sh
+    slack-remote download [--team T] --file F --out PATH [--force] [--max-size BYTES] [--timeout S]
+    ```
+
+    Download a Slack file attachment to `PATH` (`~` is expanded; the parent directory must exist). Without `--force`, an existing file or symlink fails with `file_rejected` (`exists`). The default size cap is 50,000,000 bytes (1 to 1,000,000,000 with `--max-size`). External files and canvases fail with `not_downloadable`, and files shared in a Blocked conversation fail with `policy_denied`.
 
     Check `complete` and `stopReason` for `read`, `channels`, `members`, `people` and `search`. `pages` counts responses processed, even pages with no accepted rows. Name and metadata lookups are separate calls.
 
