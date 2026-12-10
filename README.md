@@ -60,7 +60,7 @@ If a session expires, choose **Sign In Again…** for that account in the SlackR
 SlackRemote.app can restrict what `slack-remote` is allowed to read or write per workspace and per conversation:
 
 - **Full Access** (default): reads and writes are allowed.
-- **Read-Only**: reads work, and writes (`send`, `reply`, `react`, `upload`, including `--dry-run`) fail with `policy_denied`.
+- **Read-Only**: reads work, and writes (`send`, `reply`, `react`, `edit`, `delete`, `upload`, including `--dry-run`) fail with `policy_denied`.
 - **Locked**: reads and writes are denied, and the workspace is hidden from `accounts list`, `doctor`, implicit workspace selection, and broad `watch` scopes.
 - **Conversation rules**: individual channels, private channels, groups, or DMs can be set to **Read-Only** (no writes) or **Blocked** (denied on explicit use, blocks `download` of files shared there, and filtered out of `channels`, `search`, and `watch`). The stricter of the workspace rule and conversation rule wins.
 
@@ -68,7 +68,7 @@ Change workspace access from each workspace's submenu in the SlackRemote menu ba
 
 ## Safe mode
 
-Turn on **Safe Mode** from the SlackRemote menu bar or the **Safe Mode** tab in **Settings…** (`⌘,`) to require approval before any write reaches Slack. While it is on, the menu bar icon changes to a shield and every `send`, `reply`, `react`, `upload`, and `accounts remove` command opens an approval panel showing the account, destination, and full text before sending (`--dry-run` never asks for approval). Denying, closing the panel, interrupting the CLI, or letting the approval timeout pass leaves Slack untouched and exits with status 16 (`approval_denied`) or 130 (`interrupted`).
+Turn on **Safe Mode** from the SlackRemote menu bar or the **Safe Mode** tab in **Settings…** (`⌘,`) to require approval before any write reaches Slack. While it is on, the menu bar icon changes to a shield and every `send`, `reply`, `react`, `edit`, `delete`, `upload`, and `accounts remove` command opens an approval panel. The panel shows the account, destination, and any message text before the write. `--dry-run` skips approval. Denying, closing the panel, interrupting the CLI, or letting the approval timeout pass leaves Slack untouched and exits with status 16 (`approval_denied`) or 130 (`interrupted`).
 
 ## Activity log
 
@@ -94,6 +94,8 @@ Open **Activity Log…** from the SlackRemote menu bar (or the **Activity** tab 
 | [`send`](docs/commands/send.md) | Post a message |
 | [`reply`](docs/commands/reply.md) | Reply in a thread |
 | [`react`](docs/commands/react.md) | Add an emoji reaction |
+| [`edit`](docs/commands/edit.md) | Replace the text of your own message |
+| [`delete`](docs/commands/delete.md) | Delete your own message |
 | [`upload`](docs/commands/upload.md) | Share a local file with a conversation or thread |
 | [`download`](docs/commands/download.md) | Download a Slack file attachment to a local path |
 

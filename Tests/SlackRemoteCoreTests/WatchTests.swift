@@ -179,6 +179,13 @@ struct WatchTests {
         }
     }
 
+    @Test func includesFromCliForTrackedDeletes() throws {
+        let event = WatchEvent(try change(deletion), in: workspace(), kind: .channel,
+                               conversationName: "ops", userName: nil, fromCli: true)
+        let expected = #"{"type":"delete","team":"T012345678","conversation":"C012345678","conversationKind":"channel","conversationName":"ops","ts":"1700000000.000001","threadTs":"1700000000.000000","fromCli":true}"#
+        #expect(String(decoding: try event.line(), as: UTF8.self) == expected + "\n")
+    }
+
     @Test func dropsEventsInBlockedConversationsAndDeniesBlockedTargets() async throws {
         let allowed = channel
         let blocked = ConversationID("C099999999")!

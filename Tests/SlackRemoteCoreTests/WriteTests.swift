@@ -13,6 +13,7 @@ struct WriteTests {
     private let root = "1700000400.000100"
     private let reply = "1700000400.000200"
     private let text = "fixture"
+    private let currentText = "Original text"
     private let info = #"{"ok":true,"channel":{"name":"fixture","is_channel":true,"is_member":true}}"#
 
     private actor StubTransport: SlackTransport {
@@ -35,6 +36,10 @@ struct WriteTests {
 
     private func rootInfo() -> Result<TransportResponse, TransportFailure> {
         response(#"{"ok":true,"messages":[{"ts":"\#(root)","thread_ts":"\#(root)"}]}"#)
+    }
+
+    private func history(author: String = Self.user.rawValue) -> Result<TransportResponse, TransportFailure> {
+        response(#"{"ok":true,"messages":[{"ts":"\#(root)","user":"\#(author)","text":"\#(currentText)"}]}"#)
     }
 
     private func context(
@@ -85,6 +90,14 @@ struct WriteTests {
         }
         await #expect(throws: expected) {
             _ = try await ReactRequest(target: target, ts: root, emoji: "+1", dryRun: true)
+                .run(in: context(transport, policy: readOnlyConversation))
+        }
+        await #expect(throws: expected) {
+            try await EditRequest(target: target, ts: root, text: text, dryRun: true)
+                .run(in: context(transport, policy: readOnlyConversation))
+        }
+        await #expect(throws: expected) {
+            try await DeleteRequest(target: target, ts: root, dryRun: true)
                 .run(in: context(transport, policy: readOnlyConversation))
         }
         try await withFile(Data("file".utf8)) { file in
@@ -154,6 +167,149 @@ struct WriteTests {
             try await ReplyRequest(target: target, thread: root, text: text).run(in: context(transport))
         }
         #expect(await transport.calls.map(\.method) == ["conversations.info"])
+    }
+
+    @Test func editsOwnTopLevelMessageAndRecordsItsTimestamp() async throws {
+        let transport = StubTransport([response(info), history(), response(#"{"ok":true}"#)])
+        let ctx = context(transport)
+        let request = EditRequest(target: target, ts: root, text: text)
+        let result = try await request.run(in: ctx)
+        guard case .completed(let receipt) = result else { Issue.record("Expected an edit receipt"); return }
+        #expect(receipt.team == Self.team && receipt.conversation == Self.channel && receipt.ts == root && receipt.edited)
+        let calls = await transport.calls
+        #expect(calls.map(\.method) == ["conversations.info", "conversations.history", "chat.update"])
+        #expect(calls[1].params == ["channel": Self.channel.rawValue, "latest": root, "oldest": root,
+                                   "inclusive": "true", "limit": "1"])
+        #expect(calls[2].params == ["channel": Self.channel.rawValue, "ts": root, "text": text])
+        #expect(await ctx.sentMessages.contains(Self.destination, ts: root, waitForInFlight: false))
+        let activity = request.describe(result, config: ctx.config)
+        #expect(activity.kind == .write && activity.conversation == Self.channel)
+        #expect(activity.summary == "Edited \(root): \"\(text)\"")
+    }
+
+    @Test func editsOwnThreadReplyWhenItIsNotFirstInTheResponse() async throws {
+        let replies = response(#"{"ok":true,"messages":[{"ts":"\#(root)","text":"Parent"},{"ts":"\#(reply)","user":"\#(Self.user.rawValue)","text":"Reply","thread_ts":"\#(root)"}]}"#)
+        let transport = StubTransport([response(info), history(), replies, response(#"{"ok":true}"#)])
+        let result = try await EditRequest(target: target, ts: reply, text: text).run(in: context(transport))
+        guard case .completed(let receipt) = result else { Issue.record("Expected an edit receipt"); return }
+        #expect(receipt.ts == reply)
+        let calls = await transport.calls
+        #expect(calls.map(\.method) == ["conversations.info", "conversations.history", "conversations.replies",
+                                       "chat.update"])
+        #expect(calls[2].params == ["channel": Self.channel.rawValue, "ts": reply, "latest": reply, "oldest": reply,
+                                   "inclusive": "true", "limit": "2"])
+    }
+
+    @Test func deletesOwnMessageAndShowsItsTextForApproval() async throws {
+        let transport = StubTransport([response(info), history(), response(#"{"ok":true}"#)])
+        let expectedText = currentText
+        let ctx = context(transport, approve: { request in
+            #expect(request.command == "delete")
+            #expect(request.text == expectedText)
+            #expect(request.previousText == nil)
+            return Date().addingTimeInterval(30)
+        })
+        let request = DeleteRequest(target: target, ts: root)
+        let result = try await request.run(in: ctx)
+        guard case .completed(let receipt) = result else { Issue.record("Expected a delete receipt"); return }
+        #expect(receipt.team == Self.team && receipt.conversation == Self.channel && receipt.ts == root && receipt.deleted)
+        let calls = await transport.calls
+        #expect(calls.map(\.method) == ["conversations.info", "conversations.history", "chat.delete"])
+        #expect(calls[2].params == ["channel": Self.channel.rawValue, "ts": root])
+        #expect(await ctx.sentMessages.contains(Self.destination, ts: root, waitForInFlight: false))
+        #expect(request.describe(result, config: ctx.config).summary == "Deleted message \(root)")
+    }
+
+    @Test(arguments: [true, false])
+    func refusesAnotherAuthorsMessageBeforeWriting(_ edit: Bool) async {
+        let transport = StubTransport([response(info), history(author: "U00000002")])
+        let ctx = context(transport, approve: { _ in
+            Issue.record("Unexpected approval request")
+            throw RemoteError.approvalDenied(reason: .denied)
+        })
+        await #expect(throws: RemoteError.notMessageAuthor) {
+            if edit {
+                _ = try await EditRequest(target: target, ts: root, text: text).run(in: ctx)
+            } else {
+                _ = try await DeleteRequest(target: target, ts: root).run(in: ctx)
+            }
+        }
+        #expect(await transport.calls.map(\.method) == ["conversations.info", "conversations.history"])
+    }
+
+    @Test(arguments: [#"{"ok":true,"messages":[]}"#, #"{"ok":false,"error":"thread_not_found"}"#])
+    func missingMessageStopsBeforeWriting(_ replies: String) async {
+        let transport = StubTransport([response(info), history(), response(replies)])
+        await #expect(throws: RemoteError.messageNotFound) {
+            try await DeleteRequest(target: target, ts: reply).run(in: context(transport))
+        }
+        #expect(await transport.calls.map(\.method) == ["conversations.info", "conversations.history",
+                                                       "conversations.replies"])
+    }
+
+    @Test func rejectsInvalidEditTextBeforeContactingSlack() async {
+        let transport = StubTransport([])
+        await #expect(throws: RemoteError.unsafeText(reason: "slash_command")) {
+            try await EditRequest(target: target, ts: root, text: "/x").run(in: context(transport))
+        }
+        #expect(await transport.calls.isEmpty)
+    }
+
+    @Test func editAndDeleteDryRunsStopAfterLookup() async throws {
+        let transport = StubTransport([response(info), history(), response(info), history()])
+        let ctx = context(transport, approve: { _ in
+            Issue.record("Dry run asked for approval")
+            throw RemoteError.approvalDenied(reason: .denied)
+        })
+        let edit = try await EditRequest(target: target, ts: root, text: text, dryRun: true).run(in: ctx)
+        let delete = try await DeleteRequest(target: target, ts: root, dryRun: true).run(in: ctx)
+        guard case .dryRun(let editPlan) = edit, case .dryRun(let deletePlan) = delete else {
+            Issue.record("Expected dry-run plans")
+            return
+        }
+        #expect(editPlan.plan == ["edit message \(root) (7 characters)"])
+        #expect(deletePlan.plan == ["delete message \(root)"])
+        #expect(await transport.calls.map(\.method) == ["conversations.info", "conversations.history",
+                                                       "conversations.info", "conversations.history"])
+    }
+
+    @Test func deniedEditShowsBothTextsAndMakesNoWriteCall() async {
+        let transport = StubTransport([response(info), history()])
+        let oldText = currentText
+        let newText = text
+        let ctx = context(transport, approve: { request in
+            #expect(request.command == "edit")
+            #expect(request.text == newText)
+            #expect(request.previousText == oldText)
+            throw RemoteError.approvalDenied(reason: .denied)
+        })
+        await #expect(throws: RemoteError.approvalDenied(reason: .denied)) {
+            try await EditRequest(target: target, ts: root, text: text).run(in: ctx)
+        }
+        #expect(await transport.calls.map(\.method) == ["conversations.info", "conversations.history"])
+    }
+
+    @Test(arguments: [
+        (true, nil, RemoteError.editUnconfirmed),
+        (false, nil, .deleteUnconfirmed),
+        (true, "cant_update_message", .notMessageAuthor),
+        (false, "cant_delete_message", .notMessageAuthor),
+        (true, "edit_window_closed", .slackAPI(method: "chat.update", error: "edit_window_closed")),
+        (false, "compliance_exports_prevent_deletion",
+         .slackAPI(method: "chat.delete", error: "compliance_exports_prevent_deletion")),
+    ] as [(Bool, String?, RemoteError)])
+    func reportsWriteFailuresWithoutRetrying(_ edit: Bool, _ slackError: String?, _ expected: RemoteError) async {
+        let reply = slackError.map { response(#"{"ok":false,"error":"\#($0)"}"#) } ?? .failure(.noResponse)
+        let transport = StubTransport([response(info), history(), reply])
+        await #expect(throws: expected) {
+            if edit {
+                _ = try await EditRequest(target: target, ts: root, text: text).run(in: context(transport))
+            } else {
+                _ = try await DeleteRequest(target: target, ts: root).run(in: context(transport))
+            }
+        }
+        #expect(await transport.calls.map(\.method) == ["conversations.info", "conversations.history",
+                                                       edit ? "chat.update" : "chat.delete"])
     }
 
     @Test func rejectsReplyTimestampAndUnknownThreadBeforePosting() async {

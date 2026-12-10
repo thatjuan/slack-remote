@@ -93,6 +93,8 @@ struct WatchEvent: Encodable, Sendable {
                 try fields.encode(change.text, forKey: .text)
                 try fields.encode(fromCli, forKey: .fromCli)
                 try fields.encode(mentionsSelf, forKey: .mentionsSelf)
+            } else if change.kind == .delete, fromCli {
+                try fields.encode(fromCli, forKey: .fromCli)
             }
         }
     }

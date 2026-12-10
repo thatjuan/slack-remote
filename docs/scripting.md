@@ -29,7 +29,7 @@ On failure, `warnings`, `result` and `error.details` may be absent. For example,
 
 Reading history, downloading files, searching and listing conversations or people leaves Slack unchanged, including the unread state of conversations.
 
-[`send`](commands/send.md) and [`reply`](commands/reply.md) post messages through Slack's Web API. [`react`](commands/react.md) adds an emoji reaction and [`upload`](commands/upload.md) shares a local file through the same API. All four check the account, write allowlist and conversation before changing Slack. A reply or threaded upload also checks the parent message.
+`send` and `reply` post messages, `react` adds an emoji reaction, and `upload` shares a local file. `edit` replaces a message's text and `delete` removes a message. All six check the account, write allowlist and conversation before calling Slack's write API. A reply or threaded upload also checks the parent message. Edits and deletions check that the signed-in user wrote the target message. See [`send`](commands/send.md), [`reply`](commands/reply.md), [`react`](commands/react.md), [`upload`](commands/upload.md), [`edit`](commands/edit.md), and [`delete`](commands/delete.md).
 
 Pass `--dry-run` to run those checks and return a plan without changing Slack. The result contains `dryRun: true`, `team`, `conversation`, `conversationName` (or `null` when Slack has no name), `account` with `user` and `userName`, and a `plan` array.
 
@@ -47,9 +47,9 @@ Exit status 17 means Slack may have applied a write. Use the conversation or thr
 | 11 | `session_unavailable`, `network_unavailable` |
 | 13 | `destination_unreachable`, `unsupported_destination`, `message_not_found`, `file_not_found` |
 | 14 | `rate_limited` |
-| 15 | `unsafe_text`, `write_not_allowed`, `file_rejected` |
+| 15 | `unsafe_text`, `write_not_allowed`, `file_rejected`, `not_message_author` |
 | 16 | `policy_denied`, `approval_denied` |
-| 17 | `send_unconfirmed`, `reaction_unconfirmed`, `upload_unconfirmed` |
+| 17 | `send_unconfirmed`, `reaction_unconfirmed`, `edit_unconfirmed`, `delete_unconfirmed`, `upload_unconfirmed` |
 | 18 | `timeout` |
 | 19 | `partial_result` |
 | 20 | `no_account`, `team_required`, `account_signed_out`, `sign_in_cancelled`, `account_mismatch`, `account_unverified`, `config_invalid` |
