@@ -29,7 +29,7 @@ public enum WriteResult<Receipt: Encodable & Sendable>: Encodable, Sendable {
     }
 }
 
-/// A plan for a destination and account verified by preflight.
+/// A plan for a workspace and account verified by preflight, with a destination when applicable.
 public struct WritePreview: Encodable, Sendable {
     public struct Account: Encodable, Sendable {
         public let user: UserID
@@ -38,7 +38,7 @@ public struct WritePreview: Encodable, Sendable {
 
     public let dryRun = true
     public let team: TeamID
-    public let conversation: ConversationID
+    public let conversation: ConversationID?
     public let conversationName: String?
     public let account: Account
     public let plan: [String]
@@ -56,6 +56,14 @@ public struct WritePreview: Encodable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case dryRun, team, conversation, conversationName, account, plan
     }
+}
+
+/// Resolves the recorded team after checking the client uses the same Slack identity.
+func verifiedTeam(for api: SlackAPI, in context: OperationContext) async throws -> AccountRecord.Team {
+    let records = await context.accounts()
+    let selection = try AccountSelection.resolve(api.team, in: records)
+    guard api.user == selection.team.user else { throw RemoteError.accountMismatch }
+    return selection.team
 }
 
 /// Checks the account and write allowlist before input validation or Slack requests.
@@ -137,17 +145,9 @@ struct WritePreflight {
         return message
     }
 
-    /// Resolves the team record matching this preflight's verified Slack identity.
-    private func resolveTeam(in context: OperationContext) async throws -> AccountRecord.Team {
-        let records = await context.accounts()
-        let selection = try AccountSelection.resolve(api.team, in: records)
-        guard api.user == selection.team.user else { throw RemoteError.accountMismatch }
-        return selection.team
-    }
-
     /// Uses the same identity as the team-bound client for the dry-run plan.
     func preview(_ plan: String, conversationName: String?, in context: OperationContext) async throws -> WritePreview {
-        let team = try await resolveTeam(in: context)
+        let team = try await verifiedTeam(for: api, in: context)
         return WritePreview(team: api.team, conversation: destination.conversation, conversationName: conversationName,
                             account: .init(user: api.user, userName: team.userName), plan: [plan])
     }
@@ -156,7 +156,7 @@ struct WritePreflight {
     func approvalRequest(command: String, summary: String, conversationName: String?, thread: String? = nil,
                          text: String? = nil, previousText: String? = nil, attachment: String? = nil,
                          in context: OperationContext) async throws -> ApprovalRequest {
-        let team = try await resolveTeam(in: context)
+        let team = try await verifiedTeam(for: api, in: context)
         return ApprovalRequest(command: command, team: api.team, teamName: team.name, userName: team.userName,
                                conversation: destination.conversation, conversationName: conversationName,
                                thread: thread, summary: summary, text: text, previousText: previousText,

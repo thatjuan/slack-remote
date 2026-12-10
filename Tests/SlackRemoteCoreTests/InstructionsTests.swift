@@ -68,7 +68,7 @@ struct InstructionsTests {
             .internalError(operation: "test"), .helperVersionMismatch, .destinationUnreachable,
             .destinationUnavailable(reason: .archived), .unsafeText(reason: "test"), .sendUnconfirmed,
             .timeout, .notImplemented, .unsupportedDestination, .writeNotAllowed, .fileRejected(reason: "test"),
-            .reactionUnconfirmed, .editUnconfirmed, .deleteUnconfirmed, .uploadUnconfirmed, .interrupted,
+            .reactionUnconfirmed, .editUnconfirmed, .deleteUnconfirmed, .uploadUnconfirmed, .createUnconfirmed, .interrupted,
             .partialResult, .accountMismatch,
             .accountUnverified, .configInvalid, .noAccount(team: nil), .teamRequired(teams: []),
             .accountSignedOut(team: "Example Workspace"), .sessionExpired, .sessionUnavailable, .networkUnavailable,

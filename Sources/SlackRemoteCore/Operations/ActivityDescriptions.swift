@@ -272,6 +272,28 @@ extension UploadRequest {
     }
 }
 
+extension CreateChannelRequest {
+    public func describe(_ output: WriteResult<Receipt>?, config: Config?) -> ActivityDescription {
+        let receipt = output?.receipt
+        let summary: String
+        if dryRun {
+            summary = "Dry run: \(output?.preview?.plan.first ?? "create-channel")"
+        } else if let receipt {
+            let channel = receipt.private ? "private channel" : "channel"
+            summary = "Created \(channel) #\(receipt.name)"
+        } else {
+            summary = "Create channel"
+        }
+        return ActivityDescription(
+            kind: .write,
+            conversation: receipt?.conversation,
+            conversationName: receipt?.name,
+            summary: summary,
+            resultJSON: output?.encodedResultJSON
+        )
+    }
+}
+
 extension DownloadRequest {
     public func describe(_ output: DownloadRequest.Receipt?, config: Config?) -> ActivityDescription {
         let summary: String
