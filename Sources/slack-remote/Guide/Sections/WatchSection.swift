@@ -35,7 +35,7 @@ extension Guide {
     {"type":"gap","team":"T0123ABCD","reason":"reconnect","since":"1700000000.000100"}
     ```
 
-    Message lines use `backfill: true` for history and `backfill: false` for live delivery. History runs through the same filters and arrives in timestamp order within each workspace. Edits, deletes and reactions are live only. Message and edit lines use `fromCli` to identify recognized CLI posts when included.
+    Message lines use `backfill: true` for history and `backfill: false` for live delivery. History runs through the same filters and arrives in timestamp order within each workspace. Edits, deletes and reactions are live only. When `--include-cli-posts` is set, `fromCli: true` identifies tracked messages, edits and deletions.
 
     | Gap reason | Meaning and recovery |
     | --- | --- |

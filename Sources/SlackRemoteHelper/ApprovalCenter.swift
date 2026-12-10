@@ -173,22 +173,15 @@ private struct ApprovalPanelView: View {
                 }
             }
 
+            if let previousText = request.previousText {
+                textBox(previousText, label: "Current", maxHeight: Self.maxTextBoxHeight / 2)
+            }
             if let text = request.text {
-                ScrollView {
-                    Text(text)
-                        .font(.system(.body, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .padding(Self.textBoxPadding)
+                if request.previousText != nil {
+                    textBox(text, label: "New", maxHeight: Self.maxTextBoxHeight / 2)
+                } else {
+                    textBox(text)
                 }
-                .frame(height: Self.textBoxHeight(for: text))
-                .background(Color(nsColor: .textBackgroundColor))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
-                )
             }
 
             if let attachment = request.attachment {
@@ -225,7 +218,39 @@ private struct ApprovalPanelView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private static func textBoxHeight(for text: String) -> CGFloat {
+    @ViewBuilder
+    private func textBox(_ text: String, label: String? = nil, maxHeight: CGFloat = Self.maxTextBoxHeight) -> some View {
+        if let label {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(label)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.secondary)
+                scrollingText(text, maxHeight: maxHeight)
+            }
+        } else {
+            scrollingText(text, maxHeight: maxHeight)
+        }
+    }
+
+    private func scrollingText(_ text: String, maxHeight: CGFloat) -> some View {
+        ScrollView {
+            Text(text)
+                .font(.system(.body, design: .monospaced))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .padding(Self.textBoxPadding)
+        }
+        .frame(height: Self.textBoxHeight(for: text, maxHeight: maxHeight))
+        .background(Color(nsColor: .textBackgroundColor))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
+        )
+    }
+
+    private static func textBoxHeight(for text: String, maxHeight: CGFloat) -> CGFloat {
         let textWidth = panelWidth - (contentPadding + textBoxPadding) * 2
         let font = NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         let bounds = (text as NSString).boundingRect(
@@ -234,7 +259,7 @@ private struct ApprovalPanelView: View {
             attributes: [.font: font]
         )
         let height = ceil(bounds.height) + textBoxPadding * 2 + 4
-        return min(maxTextBoxHeight, max(minTextBoxHeight, height))
+        return min(maxHeight, max(minTextBoxHeight, height))
     }
 
     private static func formatCountdown(until deadline: Date, from now: Date) -> String {

@@ -120,6 +120,23 @@ struct WritePreflight {
         return info.channel.name
     }
 
+    /// Fetches the message at `ts`, top-level or in a thread, and checks the signed-in user wrote it.
+    func verifyOwnMessage(_ ts: String) async throws -> SlackMessage {
+        var params = ["channel": destination.conversation.rawValue, "latest": ts, "oldest": ts,
+                      "inclusive": "true", "limit": "1"]
+        let history = try await api.call("conversations.history", params, as: MessagePage.self)
+        var message = history.messages.first { $0.ts == ts }
+        if message == nil {
+            params["ts"] = ts
+            params["limit"] = "2"
+            let replies = try await api.call("conversations.replies", params, as: MessagePage.self)
+            message = replies.messages.first { $0.ts == ts }
+        }
+        guard let message else { throw RemoteError.messageNotFound }
+        guard message.user == api.user else { throw RemoteError.notMessageAuthor }
+        return message
+    }
+
     /// Resolves the team record matching this preflight's verified Slack identity.
     private func resolveTeam(in context: OperationContext) async throws -> AccountRecord.Team {
         let records = await context.accounts()
@@ -137,12 +154,13 @@ struct WritePreflight {
 
     /// Builds the safe-mode approval prompt using the same verified identity and summary as dry-run.
     func approvalRequest(command: String, summary: String, conversationName: String?, thread: String? = nil,
-                         text: String? = nil, attachment: String? = nil,
+                         text: String? = nil, previousText: String? = nil, attachment: String? = nil,
                          in context: OperationContext) async throws -> ApprovalRequest {
         let team = try await resolveTeam(in: context)
         return ApprovalRequest(command: command, team: api.team, teamName: team.name, userName: team.userName,
                                conversation: destination.conversation, conversationName: conversationName,
-                               thread: thread, summary: summary, text: text, attachment: attachment)
+                               thread: thread, summary: summary, text: text, previousText: previousText,
+                               attachment: attachment)
     }
 }
 
@@ -289,6 +307,109 @@ public struct ReactRequest: RemoteOperation, Equatable {
         }
         return .completed(.init(team: destination.team, conversation: destination.conversation, ts: ts, emoji: emoji,
                                 alreadyReacted: alreadyReacted))
+    }
+}
+
+/// Replaces the text of a message the signed-in user posted.
+public struct EditRequest: RemoteOperation, Equatable {
+    public struct Receipt: Encodable, Sendable {
+        public let team: TeamID
+        public let conversation: ConversationID
+        public let ts: String
+        public let edited = true
+    }
+
+    public let target: WriteTarget
+    public let ts: String
+    public let text: String
+    public let allowBroadcast: Bool
+    public let dryRun: Bool
+
+    public init(target: WriteTarget, ts: String, text: String, allowBroadcast: Bool = false, dryRun: Bool = false) {
+        self.target = target
+        self.ts = ts
+        self.text = text
+        self.allowBroadcast = allowBroadcast
+        self.dryRun = dryRun
+    }
+
+    public func run(in context: OperationContext) async throws -> WriteResult<Receipt> {
+        let preflight = try await WritePreflight(target, in: context)
+        guard SlackTimestamp.isValid(ts) else { throw RemoteError.messageNotFound }
+        try MessageText.validate(text, allowBroadcast: allowBroadcast)
+        let name = try await preflight.verifyConversation()
+        let message = try await preflight.verifyOwnMessage(ts)
+        let summary = "edit message \(ts) (\(text.count) characters)"
+        if dryRun {
+            return .dryRun(try await preflight.preview(summary, conversationName: name, in: context))
+        }
+        let approval = try await preflight.approvalRequest(command: "edit", summary: summary, conversationName: name,
+                                                           text: text, previousText: message.text, in: context)
+        let deadline = try await context.approve(approval)
+        let destination = preflight.destination
+        let api = try await context.apiUntil(destination.team, deadline)
+        guard api.user == preflight.api.user else { throw RemoteError.accountMismatch }
+        let params = ["channel": destination.conversation.rawValue, "ts": ts, "text": text]
+        return try await context.recordSent(destination) {
+            do {
+                _ = try await api.call("chat.update", params, as: SlackAcknowledgement.self)
+            } catch RemoteError.networkUnavailable {
+                throw RemoteError.editUnconfirmed
+            } catch RemoteError.slackAPI(_, "cant_update_message") {
+                throw RemoteError.notMessageAuthor
+            }
+            let receipt = Receipt(team: destination.team, conversation: destination.conversation, ts: ts)
+            return (.completed(receipt), ts)
+        }
+    }
+}
+
+/// Deletes a message the signed-in user posted.
+public struct DeleteRequest: RemoteOperation, Equatable {
+    public struct Receipt: Encodable, Sendable {
+        public let team: TeamID
+        public let conversation: ConversationID
+        public let ts: String
+        public let deleted = true
+    }
+
+    public let target: WriteTarget
+    public let ts: String
+    public let dryRun: Bool
+
+    public init(target: WriteTarget, ts: String, dryRun: Bool = false) {
+        self.target = target
+        self.ts = ts
+        self.dryRun = dryRun
+    }
+
+    public func run(in context: OperationContext) async throws -> WriteResult<Receipt> {
+        let preflight = try await WritePreflight(target, in: context)
+        guard SlackTimestamp.isValid(ts) else { throw RemoteError.messageNotFound }
+        let name = try await preflight.verifyConversation()
+        let message = try await preflight.verifyOwnMessage(ts)
+        let summary = "delete message \(ts)"
+        if dryRun {
+            return .dryRun(try await preflight.preview(summary, conversationName: name, in: context))
+        }
+        let approval = try await preflight.approvalRequest(command: "delete", summary: summary,
+                                                           conversationName: name, text: message.text, in: context)
+        let deadline = try await context.approve(approval)
+        let destination = preflight.destination
+        let api = try await context.apiUntil(destination.team, deadline)
+        guard api.user == preflight.api.user else { throw RemoteError.accountMismatch }
+        let params = ["channel": destination.conversation.rawValue, "ts": ts]
+        return try await context.recordSent(destination) {
+            do {
+                _ = try await api.call("chat.delete", params, as: SlackAcknowledgement.self)
+            } catch RemoteError.networkUnavailable {
+                throw RemoteError.deleteUnconfirmed
+            } catch RemoteError.slackAPI(_, "cant_delete_message") {
+                throw RemoteError.notMessageAuthor
+            }
+            let receipt = Receipt(team: destination.team, conversation: destination.conversation, ts: ts)
+            return (.completed(receipt), ts)
+        }
     }
 }
 

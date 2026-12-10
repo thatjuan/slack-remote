@@ -212,6 +212,40 @@ extension ReactRequest {
     }
 }
 
+extension EditRequest {
+    public func describe(_ output: WriteResult<EditRequest.Receipt>?, config: Config?) -> ActivityDescription {
+        let conversation = output?.preview?.conversation ?? output?.receipt?.conversation
+            ?? target.resolvedConversation(using: config)
+        let summary = dryRun
+            ? "Dry run: \(output?.preview?.plan.first ?? "edit")"
+            : "Edited \(ts): \"\(ActivitySummaryFormat.truncate(text))\""
+        return ActivityDescription(
+            kind: .write,
+            conversation: conversation,
+            conversationName: output?.preview?.conversationName,
+            summary: summary,
+            resultJSON: output?.encodedResultJSON
+        )
+    }
+}
+
+extension DeleteRequest {
+    public func describe(_ output: WriteResult<DeleteRequest.Receipt>?, config: Config?) -> ActivityDescription {
+        let conversation = output?.preview?.conversation ?? output?.receipt?.conversation
+            ?? target.resolvedConversation(using: config)
+        let summary = dryRun
+            ? "Dry run: \(output?.preview?.plan.first ?? "delete")"
+            : "Deleted message \(ts)"
+        return ActivityDescription(
+            kind: .write,
+            conversation: conversation,
+            conversationName: output?.preview?.conversationName,
+            summary: summary,
+            resultJSON: output?.encodedResultJSON
+        )
+    }
+}
+
 extension UploadRequest {
     public func describe(_ output: WriteResult<UploadRequest.Receipt>?, config: Config?) -> ActivityDescription {
         let conversation = output?.preview?.conversation ?? output?.receipt?.conversation

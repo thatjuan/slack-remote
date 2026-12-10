@@ -13,6 +13,8 @@ public enum RemoteError: Error, Equatable {
     case approvalDenied(reason: ApprovalDenial)
     case fileRejected(reason: String)
     case reactionUnconfirmed
+    case editUnconfirmed
+    case deleteUnconfirmed
     case uploadUnconfirmed
     case interrupted
     case partialResult
@@ -27,6 +29,7 @@ public enum RemoteError: Error, Equatable {
     case networkUnavailable
     case rateLimited(retryAfter: Double)
     case messageNotFound
+    case notMessageAuthor
     case fileNotFound
     case slackAPI(method: String, error: String)
     case helperUnavailable
@@ -47,6 +50,8 @@ public enum RemoteError: Error, Equatable {
         case .approvalDenied: return "approval_denied"
         case .fileRejected: return "file_rejected"
         case .reactionUnconfirmed: return "reaction_unconfirmed"
+        case .editUnconfirmed: return "edit_unconfirmed"
+        case .deleteUnconfirmed: return "delete_unconfirmed"
         case .uploadUnconfirmed: return "upload_unconfirmed"
         case .interrupted: return "interrupted"
         case .partialResult: return "partial_result"
@@ -60,6 +65,7 @@ public enum RemoteError: Error, Equatable {
         case .networkUnavailable: return "network_unavailable"
         case .rateLimited: return "rate_limited"
         case .messageNotFound: return "message_not_found"
+        case .notMessageAuthor: return "not_message_author"
         case .fileNotFound: return "file_not_found"
         case .slackAPI: return "slack_api_error"
         case .helperUnavailable: return "helper_unavailable"
@@ -75,9 +81,9 @@ public enum RemoteError: Error, Equatable {
         case .destinationUnreachable, .destinationUnavailable, .unsupportedDestination, .messageNotFound,
              .fileNotFound: return 13
         case .rateLimited: return 14
-        case .unsafeText, .writeNotAllowed, .fileRejected: return 15
+        case .unsafeText, .writeNotAllowed, .fileRejected, .notMessageAuthor: return 15
         case .policyDenied, .approvalDenied: return 16
-        case .sendUnconfirmed, .reactionUnconfirmed, .uploadUnconfirmed: return 17
+        case .sendUnconfirmed, .reactionUnconfirmed, .editUnconfirmed, .deleteUnconfirmed, .uploadUnconfirmed: return 17
         case .timeout: return 18
         case .partialResult: return 19
         case .accountMismatch, .accountUnverified, .configInvalid, .noAccount, .teamRequired,
@@ -106,6 +112,8 @@ public enum RemoteError: Error, Equatable {
             return "The write was not approved in SlackRemote. Nothing was sent."
         case .fileRejected: return "Slack remote refused the supplied file."
         case .reactionUnconfirmed: return "The reaction change could not be confirmed."
+        case .editUnconfirmed: return "The message may have been edited. Read it before retrying."
+        case .deleteUnconfirmed: return "The message may have been deleted. Read the conversation before retrying."
         case .uploadUnconfirmed: return "The file may have been sent. Check the conversation before retrying."
         case .interrupted: return "The operation was interrupted."
         case .partialResult: return "Paging stopped early. Pass --allow-partial to return the available items."
@@ -122,6 +130,7 @@ public enum RemoteError: Error, Equatable {
         case .networkUnavailable: return "Slack did not return a response."
         case .rateLimited: return "Slack's rate limit extends past the command deadline."
         case .messageNotFound: return "Slack could not find the requested message."
+        case .notMessageAuthor: return "Only messages posted by the signed-in user can be edited or deleted."
         case .fileNotFound: return "Slack could not find the requested file."
         case .slackAPI: return "Slack returned an API error."
         case .helperUnavailable: return "SlackRemote.app is not running. Open it from ~/Applications."

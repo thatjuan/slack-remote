@@ -32,7 +32,7 @@ Choose at least one scope. A conversation can match any of the selected scopes. 
 
 ## Output and exit status
 
-Stdout contains one compact JSON object per event. Read `type` to distinguish messages, edits, deletes, reactions and gaps. Each event includes the workspace ID. Changes also include the conversation ID, kind and name. The kinds are `channel`, `private_channel`, `dm`, `group_dm` and `self_dm`. Optional fields use `null`. Message and edit lines include `fromCli`, which identifies recognized CLI posts when `--include-cli-posts` is enabled.
+Stdout contains one compact JSON object per event. Read `type` to distinguish messages, edits, deletes, reactions and gaps. Each event includes the workspace ID. Changes also include the conversation ID, kind and name. The kinds are `channel`, `private_channel`, `dm`, `group_dm` and `self_dm`. Optional fields use `null`. When `--include-cli-posts` is set, `fromCli: true` identifies tracked messages, edits and deletions. Other deletions omit `fromCli`.
 
 Every message line has `"backfill":true` for history or `"backfill":false` for live delivery. History uses the same filters as live delivery and returns messages in timestamp order within each workspace. Use `--thread` to recover replies to a particular thread. Edits, deletes, and reactions are live only.
 
