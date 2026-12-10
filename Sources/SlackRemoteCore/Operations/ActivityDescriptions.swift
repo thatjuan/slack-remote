@@ -212,6 +212,40 @@ extension ReactRequest {
     }
 }
 
+extension EditRequest {
+    public func describe(_ output: WriteResult<EditRequest.Receipt>?, config: Config?) -> ActivityDescription {
+        let conversation = output?.preview?.conversation ?? output?.receipt?.conversation
+            ?? target.resolvedConversation(using: config)
+        let summary = dryRun
+            ? "Dry run: \(output?.preview?.plan.first ?? "edit")"
+            : "Edited \(ts): \"\(ActivitySummaryFormat.truncate(text))\""
+        return ActivityDescription(
+            kind: .write,
+            conversation: conversation,
+            conversationName: output?.preview?.conversationName,
+            summary: summary,
+            resultJSON: output?.encodedResultJSON
+        )
+    }
+}
+
+extension DeleteRequest {
+    public func describe(_ output: WriteResult<DeleteRequest.Receipt>?, config: Config?) -> ActivityDescription {
+        let conversation = output?.preview?.conversation ?? output?.receipt?.conversation
+            ?? target.resolvedConversation(using: config)
+        let summary = dryRun
+            ? "Dry run: \(output?.preview?.plan.first ?? "delete")"
+            : "Deleted message \(ts)"
+        return ActivityDescription(
+            kind: .write,
+            conversation: conversation,
+            conversationName: output?.preview?.conversationName,
+            summary: summary,
+            resultJSON: output?.encodedResultJSON
+        )
+    }
+}
+
 extension UploadRequest {
     public func describe(_ output: WriteResult<UploadRequest.Receipt>?, config: Config?) -> ActivityDescription {
         let conversation = output?.preview?.conversation ?? output?.receipt?.conversation
@@ -232,6 +266,28 @@ extension UploadRequest {
             kind: .write,
             conversation: conversation,
             conversationName: output?.preview?.conversationName,
+            summary: summary,
+            resultJSON: output?.encodedResultJSON
+        )
+    }
+}
+
+extension CreateChannelRequest {
+    public func describe(_ output: WriteResult<Receipt>?, config: Config?) -> ActivityDescription {
+        let receipt = output?.receipt
+        let summary: String
+        if dryRun {
+            summary = "Dry run: \(output?.preview?.plan.first ?? "create-channel")"
+        } else if let receipt {
+            let channel = receipt.private ? "private channel" : "channel"
+            summary = "Created \(channel) #\(receipt.name)"
+        } else {
+            summary = "Create channel"
+        }
+        return ActivityDescription(
+            kind: .write,
+            conversation: receipt?.conversation,
+            conversationName: receipt?.name,
             summary: summary,
             resultJSON: output?.encodedResultJSON
         )

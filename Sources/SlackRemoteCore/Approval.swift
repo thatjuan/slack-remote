@@ -22,11 +22,13 @@ public struct ApprovalRequest: Sendable, Equatable {
     public let thread: String?
     public let summary: String
     public let text: String?
+    public let previousText: String?
     public let attachment: String?
 
     public init(command: String, team: TeamID, teamName: String, userName: String,
                 conversation: ConversationID? = nil, conversationName: String? = nil,
-                thread: String? = nil, summary: String, text: String? = nil, attachment: String? = nil) {
+                thread: String? = nil, summary: String, text: String? = nil, previousText: String? = nil,
+                attachment: String? = nil) {
         self.command = command
         self.team = team
         self.teamName = teamName
@@ -36,6 +38,7 @@ public struct ApprovalRequest: Sendable, Equatable {
         self.thread = thread
         self.summary = summary
         self.text = text
+        self.previousText = previousText
         self.attachment = attachment
     }
 }

@@ -205,8 +205,10 @@ public struct WatchRequest: RemoteOperation, Equatable {
         guard scoped || matcher.watchesDMs(in: workspace.team) else { return nil }
 
         let destination = Destination(team: workspace.team, conversation: change.conversation)
+        let mayBeOwnChange = change.user == workspace.user.rawValue ||
+            (change.user == nil && (change.kind == .edit || change.kind == .delete))
         let fromCli = change.kind == .reaction ? false : await context.sentMessages.contains(
-            destination, ts: change.ts, waitForInFlight: change.user == workspace.user.rawValue
+            destination, ts: change.ts, waitForInFlight: mayBeOwnChange
         )
         guard matcher.allowsCliPost(fromCli) else { return nil }
 

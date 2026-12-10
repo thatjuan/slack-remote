@@ -1,9 +1,13 @@
 import Foundation
 
-/// Validates and normalizes message text before sending it to Slack.
+/// Validates Slack write inputs and normalizes message text.
 public enum MessageText {
     public static func isEmojiName(_ name: String) -> Bool {
         name.wholeMatch(of: #/[a-z0-9_+'-]+/#) != nil
+    }
+
+    static func isChannelName(_ name: String) -> Bool {
+        name.wholeMatch(of: #/[a-z0-9_-]{1,80}/#) != nil
     }
 
     public static func validate(_ text: String, allowBroadcast: Bool, checkEmojiNames: Bool = true) throws {
