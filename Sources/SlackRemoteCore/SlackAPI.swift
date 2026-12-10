@@ -168,6 +168,7 @@ public struct SlackAPI: Sendable {
         case let code where SlackResponse.expiredErrors.contains(code): return .sessionExpired
         case "channel_not_found", "not_in_channel": return .destinationUnreachable
         case "thread_not_found", "message_not_found": return .messageNotFound
+        case "file_not_found": return .fileNotFound
         default: return .slackAPI(method: method, error: code)
         }
     }

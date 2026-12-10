@@ -155,8 +155,18 @@ final class Engine {
                         let selection = try await AccountSelection.resolve(team, in: pool.records, policy: policy())
                         guard selection.team.user == user else { throw RemoteError.accountMismatch }
                         let transport = await WebTransport(pool: pool, accountID: selection.account.id)
-                        return try await transport.uploadCookies(for: team, to: url)
+                        return try await transport.sessionCookies(for: team, to: url)
                     }
+                },
+                download: { team, user, url, file, maxSize, expectedMimetype, deadline in
+                    try policy().check(.read, team: team)
+                    let selection = try await AccountSelection.resolve(team, in: pool.records, policy: policy())
+                    guard selection.team.user == user else { throw RemoteError.accountMismatch }
+                    let transport = await WebTransport(pool: pool, accountID: selection.account.id)
+                    let cookies = try await transport.sessionCookies(for: team, to: url)
+                    return try await FileDownloader.get(from: url, into: file, maxSize: maxSize,
+                                                        expectedMimetype: expectedMimetype, deadline: deadline,
+                                                        cookies: cookies)
                 },
                 helperVersion: version,
                 accounts: {

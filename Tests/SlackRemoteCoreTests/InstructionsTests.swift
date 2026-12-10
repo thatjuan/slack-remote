@@ -71,7 +71,7 @@ struct InstructionsTests {
             .reactionUnconfirmed, .uploadUnconfirmed, .interrupted, .partialResult, .accountMismatch,
             .accountUnverified, .configInvalid, .noAccount(team: nil), .teamRequired(teams: []),
             .accountSignedOut(team: "Example Workspace"), .sessionExpired, .sessionUnavailable, .networkUnavailable,
-            .rateLimited(retryAfter: 30), .messageNotFound, .slackAPI(method: "test", error: "test"),
+            .rateLimited(retryAfter: 30), .messageNotFound, .fileNotFound, .slackAPI(method: "test", error: "test"),
             .helperUnavailable, .signInCancelled,
             .policyDenied(reason: .workspaceLocked, team: TeamID("T0123ABCD")!, conversation: nil),
             .approvalDenied(reason: .denied),

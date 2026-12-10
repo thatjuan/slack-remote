@@ -76,6 +76,7 @@ struct SlackAPITests {
         ("not_in_channel", .destinationUnreachable),
         ("thread_not_found", .messageNotFound),
         ("message_not_found", .messageNotFound),
+        ("file_not_found", .fileNotFound),
         ("invalid_arguments", .slackAPI(method: "auth.test", error: "invalid_arguments")),
     ])
     func mapsSlackErrors(_ code: String, _ expected: RemoteError) async {

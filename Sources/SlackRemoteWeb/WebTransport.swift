@@ -29,8 +29,8 @@ public struct WebTransport: SlackTransport {
         return try await nativePost(config, in: store, method: method, params: params)
     }
 
-    /// Supplies the team's scoped cookies if Slack requires them for the external upload.
-    public func uploadCookies(for team: TeamID, to url: URL) async throws -> [HTTPCookie] {
+    /// Supplies the team's scoped cookies when Slack requires them for file transfers.
+    public func sessionCookies(for team: TeamID, to url: URL) async throws -> [HTTPCookie] {
         do {
             let (_, session) = try resolve(team)
             guard let store = session.dataStore else { throw RemoteError.sessionUnavailable }

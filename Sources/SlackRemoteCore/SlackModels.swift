@@ -39,8 +39,29 @@ struct SlackConversation: Decodable, Sendable {
     }
 }
 
-/// Slack's file record, used in messages and file search.
+/// Slack's file record, used in messages, file search and file info.
 struct SlackFile: Decodable, Sendable {
+    struct Shares: Decodable, Sendable {
+        struct Share: Decodable, Sendable {}
+
+        let `public`: [String: [Share]]?
+        let `private`: [String: [Share]]?
+
+        private enum CodingKeys: String, CodingKey {
+            case `public`, `private`
+        }
+
+        init(from decoder: Decoder) throws {
+            guard let container = try? decoder.container(keyedBy: CodingKeys.self) else {
+                self.public = nil
+                self.private = nil
+                return
+            }
+            self.public = try? container.decodeIfPresent([String: [Share]].self, forKey: .public)
+            self.private = try? container.decodeIfPresent([String: [Share]].self, forKey: .private)
+        }
+    }
+
     let id: String
     let name: String?
     let title: String?
@@ -53,10 +74,31 @@ struct SlackFile: Decodable, Sendable {
     let channels: [ConversationID]?
     let groups: [ConversationID]?
     let ims: [ConversationID]?
+    let urlPrivateDownload: String?
+    let isExternal: Bool?
+    let mode: String?
+    let shares: Shares?
 
     func isIn(_ conversation: ConversationID) -> Bool {
         if let channel { return channel.id == conversation }
         return [channels, groups, ims].contains { $0?.contains(conversation) == true }
+    }
+
+    /// Every conversation Slack reports this file is shared in, in deterministic order.
+    var sharedConversations: [ConversationID] {
+        var ids: [ConversationID] = []
+        var seen: Set<ConversationID> = []
+        func append(_ id: ConversationID) {
+            if seen.insert(id).inserted { ids.append(id) }
+        }
+        if let channel { append(channel.id) }
+        for list in [channels, groups, ims] {
+            for id in list ?? [] { append(id) }
+        }
+        for key in (shares?.public?.keys.sorted() ?? []) + (shares?.private?.keys.sorted() ?? []) {
+            if let id = ConversationID(key) { append(id) }
+        }
+        return ids
     }
 }
 
