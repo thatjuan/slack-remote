@@ -160,7 +160,16 @@ install_app() (
         fi
     fi
     printf 'Installed %s\n' "$app_target"
-    /usr/bin/open -g -j "$app_target"
+    # Launch Services can briefly fail (-600) right after the old copy quits, so retry.
+    attempts=0
+    until /usr/bin/open -g -j "$app_target" 2>/dev/null; do
+        attempts=$((attempts + 1))
+        if [ "$attempts" -ge 5 ]; then
+            /usr/bin/open -g -j "$app_target"
+            exit
+        fi
+        /bin/sleep 1
+    done
 )
 # END app-install
 
