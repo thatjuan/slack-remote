@@ -88,6 +88,15 @@ struct SyncPlannerTests {
         #expect(newer == [.export(id)])
     }
 
+    @Test func tombstoneWithASuccessorImportsItBeforeRemovingTheLocalCopy() {
+        let loser = id("0A")
+        let winner = remote(id("0B"), signedIn: later, updated: later)
+        let tombstone = remote(loser, signedIn: earlier, updated: later, removedAt: later)
+        let actions = SyncPlanner.plan(local: [local(loser, signedIn: earlier)], state: SyncState(),
+                                       remote: [tombstone, winner], localCookieDigests: [:], now: later)
+        #expect(actions == [.replaceLocal(loser: loser, winner: winner)])
+    }
+
     @Test func prunesTombstonesOlderThanThirtyDays() {
         let id = id("0A")
         let removedAt = earlier

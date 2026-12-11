@@ -36,7 +36,14 @@ public enum SyncPlanner {
             let expired = now.timeIntervalSince(removedAt) > tombstoneLifetime
             if let record = local.first(where: { $0.id == item.account }) {
                 let signedIn = record.signedInAt ?? record.addedAt
-                if signedIn < removedAt {
+                if signedIn < removedAt, let winner = successor(of: record, in: remoteByID.values) {
+                    // Another Mac kept a different copy of these workspaces. Import it before dropping ours,
+                    // so a failed import leaves this Mac signed in.
+                    actions.append(.replaceLocal(loser: record.id, winner: winner))
+                    mutated.insert(record.id)
+                    mutated.insert(winner.account)
+                    if expired { actions.append(.prune(item.account)) }
+                } else if signedIn < removedAt {
                     actions.append(.removeLocal(record.id))
                     mutated.insert(record.id)
                     if expired { actions.append(.prune(item.account)) }
@@ -116,6 +123,18 @@ public enum SyncPlanner {
     private static func sharesTeam(_ lhs: SyncedAccount, _ rhs: SyncedAccount) -> Bool {
         let teams = Set(rhs.teams.map(\.id))
         return lhs.teams.contains { teams.contains($0.id) }
+    }
+
+    /// The live item that replaced a tombstoned local account: same user in every one of its workspaces.
+    private static func successor(of record: AccountRecord,
+                                  in remote: Dictionary<AccountID, SyncedAccount>.Values) -> SyncedAccount? {
+        remote
+            .filter { item in
+                item.removedAt == nil && item.account != record.id && record.teams.allSatisfy { team in
+                    item.teams.contains { $0.id == team.id && $0.user == team.user }
+                }
+            }
+            .max { wins($1, over: $0) }
     }
 
     /// The same order `identityActions` uses: newer sign-in first, then the larger UUID string.

@@ -8,12 +8,15 @@ enum SignInAPI {
     struct Identity: Decodable {
         let ok: Bool
         let user: UserID?
+        /// The workspace name. `teamID` holds its ID.
         let team: String?
+        let teamID: String?
         let url: String?
 
         enum CodingKeys: String, CodingKey {
             case ok, team, url
             case user = "user_id"
+            case teamID = "team_id"
         }
     }
 

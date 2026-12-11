@@ -123,7 +123,7 @@ public final class SessionPoolSyncAdapter: SyncPool {
             }
             do {
                 let identity = try await SignInAPI.identity(for: recovered, in: store)
-                guard identity.ok, identity.user == team.user, identity.team == nil || identity.team == team.id.rawValue else {
+                guard identity.ok, identity.user == team.user, identity.teamID == team.id.rawValue else {
                     Self.log.error("Import user mismatch for team \(team.id.rawValue, privacy: .public) in account \(item.account.rawValue.uuidString, privacy: .public)")
                     return .failed(cookieDigest: await digest(in: store))
                 }
