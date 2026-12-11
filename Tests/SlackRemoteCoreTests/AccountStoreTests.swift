@@ -13,7 +13,14 @@ struct AccountStoreTests {
         #expect(attributes[.posixPermissions] as? Int == 0o600)
         let directory = try FileManager.default.attributesOfItem(atPath: url.deletingLastPathComponent().path)
         #expect(directory[.posixPermissions] as? Int == 0o700)
-        #expect(try String(contentsOf: url, encoding: .utf8).contains("2023-11-14T22:13:20Z"))
+        let saved = try String(contentsOf: url, encoding: .utf8)
+        #expect(saved.contains("2023-11-14T22:13:20Z"))
+        let stripped = saved.replacingOccurrences(of: "\"signedInAt\" : null,\n", with: "")
+        try Data(stripped.utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        let loaded = try AccountStore.load(from: url)
+        #expect(loaded.accounts[0].signedInAt == nil)
+        #expect(loaded.accounts[0] == first.accounts[0])
 
         var next = first
         next.accounts[0].state = .signedOut

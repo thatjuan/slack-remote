@@ -26,6 +26,12 @@ public final class SessionPool {
     public var onChange: (() -> Void)?
     public var onAccountsChange: (() -> Void)?
     var onRemoval: (([TeamID]) -> Void)?
+    /// Set before `start` so profiles opened during launch are observed.
+    var onSessionStarted: ((AccountID, SlackSession) -> Void)?
+    var onSessionEnded: ((AccountID) -> Void)?
+    /// Tombstones and exports. Nil in tests that don't sync.
+    weak var sync: SessionSync?
+    private var syncNotificationSilence = 0
 
     /// Reconcile once before sign-in can create a profile of its own.
     public func start() async throws {
@@ -91,6 +97,7 @@ public final class SessionPool {
         next.accounts.append(record)
         try persist(next)
         startSession(session, for: record.id)
+        if syncNotificationSilence == 0 { sync?.accountChanged(record.id) }
     }
 
     func update(_ record: AccountRecord) throws {
@@ -103,15 +110,29 @@ public final class SessionPool {
         if sessions[record.id] == nil {
             startSession(SlackSession(storeID: record.id.rawValue), for: record.id)
         }
+        if syncNotificationSilence == 0 { sync?.accountChanged(record.id) }
     }
 
+    /// Suppress `accountChanged` while a sync pass writes accounts it just imported.
+    func silenceSyncNotifications() { syncNotificationSilence += 1 }
+
+    func resumeSyncNotifications() {
+        syncNotificationSilence = max(0, syncNotificationSilence - 1)
+    }
+
+    func browserSession(for id: AccountID) -> SlackSession? { sessions[id] }
+
     /// Persist removal first so a failed save leaves the account and its session intact.
-    public func remove(_ id: AccountID) async throws {
+    /// `tombstone` writes an iCloud removal before the profile is deleted. Sync passes that already
+    /// have a tombstone pass `false`.
+    public func remove(_ id: AccountID, tombstone: Bool = true) async throws {
         guard let record = records.first(where: { $0.id == id }) else { return }
+        if tombstone { await sync?.writeTombstone(for: record) }
         var next = file
         next.accounts.removeAll { $0.id == id }
         try persist(next)
         onRemoval?(record.teams.map(\.id))
+        onSessionEnded?(id)
         sessions.removeValue(forKey: id)?.close()
         try await Self.removeStore(id.rawValue)
     }
@@ -135,6 +156,7 @@ public final class SessionPool {
 
     private func startSession(_ session: SlackSession, for id: AccountID) {
         sessions[id] = session
+        onSessionStarted?(id, session)
         Task { try? await session.prepare() }
     }
 

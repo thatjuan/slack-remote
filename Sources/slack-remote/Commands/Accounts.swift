@@ -4,7 +4,7 @@ import SlackRemoteCore
 
 struct Accounts: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "Manage accounts in SlackRemote.app.",
-                                                    subcommands: [List.self, Add.self, Remove.self])
+                                                    subcommands: [List.self, Add.self, Remove.self, Sync.self])
 
     struct List: ParsableCommand {
         static let configuration = CommandConfiguration(abstract: "List Slack accounts and workspaces.")
@@ -45,6 +45,22 @@ struct Accounts: ParsableCommand {
         func run() throws {
             throw ExitCode(HelperClient.call(command: "accounts remove", operation: .accountsRemove(AccountsRemoveRequest(id: accountID)),
                                              timeout: options.timeout))
+        }
+    }
+
+    struct Sync: ParsableCommand {
+        static let configuration = CommandConfiguration(abstract: "Sync Slack sessions through iCloud Keychain.")
+
+        @Option(help: "Time limit for the command in seconds.") var timeout: Double = 60
+
+        func validate() throws {
+            try CommandOptions.validateTimeout(timeout)
+        }
+
+        func run() throws {
+            throw ExitCode(HelperClient.call(command: "accounts sync",
+                                             operation: .accountsSync(AccountsSyncRequest()),
+                                             timeout: timeout))
         }
     }
 }

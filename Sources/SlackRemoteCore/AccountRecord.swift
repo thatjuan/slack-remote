@@ -33,12 +33,15 @@ public struct AccountRecord: Codable, Equatable, Sendable {
     public var teams: [Team]
     public var state: State
     public let addedAt: Date
+    /// Last sign-in or Sign In Again on this Mac. Nil in older `accounts.json` files, which means `addedAt`.
+    public var signedInAt: Date?
 
-    public init(id: AccountID, teams: [Team], state: State, addedAt: Date) {
+    public init(id: AccountID, teams: [Team], state: State, addedAt: Date, signedInAt: Date? = nil) {
         self.id = id
         self.teams = teams
         self.state = state
         self.addedAt = addedAt
+        self.signedInAt = signedInAt
     }
 }
 

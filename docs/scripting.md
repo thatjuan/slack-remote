@@ -35,7 +35,9 @@ Pass `--dry-run` to run those checks and return a plan without changing Slack. T
 
 Exit status 17 means Slack may have applied a write. Use the conversation or thread to confirm the result before retrying. A successful upload with `share_pending` means Slack confirmed the file, and its share timestamp is still pending.
 
-`dest add` saves a destination to local configuration. `accounts add` opens sign-in, and `accounts remove` removes the local account and its stored session. `whoami` looks up the self-DM with Slack's `conversations.open`.
+`dest add` saves a destination to local configuration. `accounts add` opens sign-in, and `accounts remove` removes the local account and its stored session. `accounts sync` runs the iCloud session pass. `whoami` looks up the self-DM with Slack's `conversations.open`.
+
+`doctor` includes a `sync` check after `accounts`. It reports `on, N accounts synced`, `off`, or `unavailable: <reason>`, and it stays ok in every case, so sync status does not fail `doctor`.
 
 ## Exit statuses
 
