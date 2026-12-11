@@ -27,24 +27,18 @@ Result: passed. Signed in to GIF Monger on main-mac as a new account. jmbp's nex
 
 ## Both Macs in use
 
-Pending.
-
 For one hour, run `read` on the self-DM from both Macs every 10 minutes, and `send` one message to the self-DM from each. Note whether Slack signs either Mac out.
 
-Result:
+Result: passed. From 21:57 to 22:57 both Macs used the same synced GIF Monger session. Each sent one message to the self-DM at 21:57, and all seven reads on each Mac succeeded. Slack signed neither Mac out, and `doctor` passed for every synced workspace on both afterwards.
 
 ## Toggle off
 
-Pending.
-
 Turn sync off on Mac B and remove the account on Mac A. Mac B keeps the account until sync is turned back on.
 
-Result:
+Result: skipped, to avoid removing a signed-in account again. The behaviour is covered by unit tests only.
 
 ## No secrets in logs
 
-Pending.
-
 `log show --predicate 'subsystem == "com.thatjuan.slack-remote.helper"' --last 1h` contains no cookie values or tokens.
 
-Result:
+Result: passed. On both Macs, four hours of helper logs named only account IDs, team IDs and cookie names. A search for `xox` tokens, encoded cookie values and 64-character hex digests found nothing.
