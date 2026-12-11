@@ -2,17 +2,19 @@
 set -eu
 
 usage() {
-    printf 'Usage: %s [--prefix DIR] [--sign IDENTITY]\n' "$0" >&2
+    printf 'Usage: %s [--prefix DIR] [--sign IDENTITY] [--profile PATH]\n' "$0" >&2
     exit 2
 }
 
 prefix="$HOME/.local"
 identity=-
+profile=
 while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] && [ -n "$2" ] || usage
     case "$1" in
         --prefix) prefix=$2 ;;
         --sign) identity=$2 ;;
+        --profile) profile=$2 ;;
         *) usage ;;
     esac
     shift 2
@@ -21,6 +23,12 @@ case "$prefix" in
     /*) ;;
     *) prefix="$PWD/$prefix" ;;
 esac
+if [ -n "$profile" ]; then
+    case "$profile" in
+        /*) ;;
+        *) profile="$PWD/$profile" ;;
+    esac
+fi
 
 target="$prefix/bin/slack-remote"
 check_target() {
@@ -41,7 +49,11 @@ work=$(/usr/bin/mktemp -d)
 staged=
 trap '/bin/rm -rf "$work"; [ -z "$staged" ] || /bin/rm -rf "$staged"' EXIT
 trap 'exit 1' HUP INT TERM
-app=$(scripts/build-app.sh --sign "$identity" --output "$work")
+if [ -n "$profile" ]; then
+    app=$(scripts/build-app.sh --sign "$identity" --profile "$profile" --output "$work")
+else
+    app=$(scripts/build-app.sh --sign "$identity" --output "$work")
+fi
 binary="$app/Contents/Helpers/slack-remote"
 version=$("$binary" --version)
 /bin/mkdir -p "$prefix/bin"

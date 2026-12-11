@@ -27,6 +27,7 @@ public struct DoctorRequest: RemoteOperation, Equatable {
             .init(name: "accounts", ok: !active.isEmpty, detail: active.isEmpty
                   ? "no accounts: choose Add Slack Account in the SlackRemote menu"
                   : "\(accountCount) \(accountCount == 1 ? "account" : "accounts"), \(teamCount) \(teamCount == 1 ? "workspace" : "workspaces")"),
+            Self.syncCheck(await context.syncStatus(), visible: accounts),
         ]
         var firstError: RemoteError? = active.isEmpty ? .noAccount(team: nil) : nil
         let clock = ContinuousClock()
@@ -52,5 +53,21 @@ public struct DoctorRequest: RemoteOperation, Equatable {
         let result = Output(checks: checks)
         if let firstError { throw OperationFailure(error: firstError, result: result) }
         return result
+    }
+
+    /// Sync status never fails doctor.
+    private static func syncCheck(_ report: SyncReport, visible: [AccountRecord]) -> Output.Check {
+        let detail: String
+        switch report.status {
+        case .on:
+            let ids = Set(report.syncedAccountIDs)
+            let count = visible.filter { ids.contains($0.id) }.count
+            detail = "on, \(count) \(count == 1 ? "account" : "accounts") synced"
+        case .off:
+            detail = "off"
+        case .unavailable:
+            detail = "unavailable: \(report.detail ?? SyncReport.keychainUnavailableDetail)"
+        }
+        return .init(name: "sync", ok: true, detail: detail)
     }
 }

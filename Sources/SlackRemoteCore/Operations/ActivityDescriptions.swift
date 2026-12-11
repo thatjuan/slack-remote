@@ -275,6 +275,12 @@ extension AccountsRemoveRequest {
     }
 }
 
+extension AccountsSyncRequest {
+    public func describe(_ output: AccountsSyncRequest.Output?, config: Config?) -> ActivityDescription {
+        ActivityDescription(kind: .account, summary: "Synced accounts")
+    }
+}
+
 extension AccountsListRequest {
     public func describe(_ output: AccountsListRequest.Output?, config: Config?) -> ActivityDescription {
         ActivityDescription(kind: .account, summary: "Listed accounts")

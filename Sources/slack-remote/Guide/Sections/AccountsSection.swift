@@ -4,6 +4,7 @@ extension Guide {
     slack-remote accounts list [--timeout S]
     slack-remote accounts add [--wait] [--timeout S]
     slack-remote accounts remove ACCOUNT_ID [--timeout S]
+    slack-remote accounts sync [--timeout S]
     slack-remote whoami [--team T] [--timeout S]
     ```
 
@@ -23,6 +24,12 @@ extension Guide {
 
     ```json
     {"removed":true}
+    ```
+
+    `accounts sync` copies Slack cookies through iCloud Keychain. It does not ask for safe-mode approval. The default timeout is 60 seconds. `status` is `on`, `off`, or `unavailable`, and the command exits 0 for all three. When `status` is not `on`, read `.result.detail`. `imported`, `updated`, `removed`, and `exported` are account UUIDs. A conflict `reason` is `different_user`, `extra_workspaces`, or `winner_unverified`. Locked workspaces are omitted.
+
+    ```json
+    {"status":"on","imported":[],"updated":[],"removed":[],"exported":["00000000-0000-4000-8000-000000000001"],"conflicts":[{"team":"T0123ABCD","reason":"different_user"}]}
     ```
 
     Run `whoami` to verify the selected Slack identity and look up its self-DM. Omit `--team` when exactly one workspace is active. Read `.result.user` for the signed-in user, `.result.account` for the account UUID, and use `jq -er '.result.selfDM'` to get a self-DM ID or fail when it is `null`. If Slack cannot open the self-DM, `selfDM` is `null` and the envelope has a `self_dm_unavailable` warning.

@@ -226,11 +226,14 @@ public final class SignInWindowController: NSWindowController, NSWindowDelegate,
             return
         }
         do {
+            let signedInAt = Date()
             if var current {
                 current.teams.append(contentsOf: added)
+                current.signedInAt = signedInAt
                 try pool.update(current)
             } else if let store = browser?.webView.configuration.websiteDataStore, case .newAccount = purpose {
-                let account = AccountRecord(id: id, teams: added, state: .active, addedAt: Date())
+                let account = AccountRecord(id: id, teams: added, state: .active, addedAt: signedInAt,
+                                            signedInAt: signedInAt)
                 try pool.add(account, session: SlackSession(dataStore: store))
             } else {
                 return
@@ -248,6 +251,7 @@ public final class SignInWindowController: NSWindowController, NSWindowDelegate,
             return
         }
         record.state = .active
+        record.signedInAt = Date()
         do {
             try pool.update(record)
             showSuccess([workspace], banner: nil)

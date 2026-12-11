@@ -50,6 +50,7 @@ final class Engine {
     private let startup: Task<Void, Error>
     private var retentionTask: Task<Void, Never>?
     private var sessionKeeper: SessionKeeper?
+    private let sessionSync: SessionSync?
     private let eventHub: EventHub?
     private let conversations = ConversationDirectory()
     private let sentMessages = SentMessages()
@@ -75,14 +76,30 @@ final class Engine {
                 return url
             }
         }
-        startup = Task { try await pool?.start() }
+        if let pool {
+            let adapter = SessionPoolSyncAdapter(pool: pool)
+            let sync = SessionSync(pool: adapter, keychain: SecItemSyncKeychain())
+            adapter.sync = sync
+            adapter.connect()
+            sessionSync = sync
+        } else {
+            sessionSync = nil
+        }
+        let sync = sessionSync
+        startup = Task {
+            try await pool?.start()
+            await sync?.start()
+        }
         startRetentionPruning()
         sessionKeeper = pool.map { SessionKeeper(engine: self, pool: $0) }
     }
 
+    var syncMenu: SessionSync? { sessionSync }
+
     private struct RTMTicket: Decodable { let url: String }
 
     func useMenu(_ menu: StatusMenu) {
+        sessionSync?.onChange = { [weak menu] in menu?.noteSyncChange() }
         accountUI = AccountUI(
             add: { [weak menu] wait, deadline in
                 guard let menu else { throw RemoteError.sessionUnavailable }
@@ -125,6 +142,7 @@ final class Engine {
             try Task.checkCancellation()
             guard Date() < deadline else { throw RemoteError.timeout }
             guard let pool, let accountUI else { throw RemoteError.sessionUnavailable }
+            let sync = sessionSync
             let config = try call.configPath.flatMap { try Config.load(from: URL(fileURLWithPath: $0)) }
             loadedConfig = config
             let policy: @Sendable () -> AccessPolicy = { settings.currentAccess }
@@ -201,7 +219,14 @@ final class Engine {
                 emit: emit,
                 sentMessages: sentMessages,
                 ui: accountUI,
-                warn: { warning in warnings.withLock { $0.append(warning) } }
+                warn: { warning in warnings.withLock { $0.append(warning) } },
+                syncStatus: {
+                    await sync?.statusReport() ?? SyncReport.unavailable(SyncReport.noEntitlementDetail)
+                },
+                syncNow: {
+                    guard let sync else { return SyncReport.unavailable(SyncReport.noEntitlementDetail) }
+                    return await sync.runPass()
+                }
             )
             outcome = await perform(operation, command: call.command, context: context, warnings: warnings)
         } catch {

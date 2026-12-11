@@ -55,6 +55,16 @@ Set `restrictWritesToDestinations` to `true` in `~/.config/slack-remote/config.j
 
 SlackRemote checks each signed-in account every few hours and reloads Slack for it once a day to keep the session alive. If a session still expires, for example when a workspace limits how long sessions last, the account shows **Sign In Again…** in the SlackRemote menu.
 
+## Sync across Macs
+
+SlackRemote copies each account's Slack cookies through iCloud Keychain. Keychain encrypts them end to end with your Apple ID. The token and the browser's local storage stay on the Mac that created them. Another Mac rebuilds the session from the cookies.
+
+**Sync Sessions with iCloud** in the SlackRemote menu is on by default. While it is checked, SlackRemote.app looks for changes about every 5 minutes, and also when the Mac wakes or you sign in. `slack-remote accounts sync` runs that pass once. The first time two Macs both have the same workspace, they keep the account that signed in more recently and drop the other copy.
+
+If the two sessions are different Slack users, or this Mac has a workspace the other copy does not, both accounts stay and the pass reports a conflict. Uncheck the menu item to stop this Mac applying iCloud changes. The keychain items remain. Turn the item back on to catch up. An account you remove while sync is off comes back when you turn it on again, because the other Macs still have it.
+
+Removing an account writes a tombstone the other Macs apply. SlackRemote deletes tombstones after 30 days, so a Mac that stays offline longer than that can sign the removed account back in when it returns. **Sign out of all sessions** in Slack ends the session on every Mac that has the account.
+
 ## Access rules
 
 SlackRemote.app can restrict what `slack-remote` is allowed to read or write per workspace and per conversation:
@@ -81,7 +91,7 @@ Open **Activity Log…** from the SlackRemote menu bar (or the **Activity** tab 
 | Command | Purpose |
 | --- | --- |
 | [`instructions`](docs/commands/instructions.md) | Print a complete usage guide for agents |
-| [`accounts`](docs/commands/accounts.md) | List, add or remove signed-in accounts |
+| [`accounts`](docs/commands/accounts.md) | List, add, remove or sync signed-in accounts |
 | [`doctor`](docs/commands/doctor.md) | Check SlackRemote.app and its Slack sessions |
 | [`whoami`](docs/commands/whoami.md) | Identify the signed-in workspace and user |
 | [`dest`](docs/commands/dest.md) | Save or list named destinations |

@@ -23,6 +23,7 @@ let package = Package(
         .target(name: "SlackRemoteWeb", dependencies: ["SlackRemoteCore"], linkerSettings: [
             .linkedFramework("WebKit"),
             .linkedFramework("AppKit"),
+            .linkedFramework("Security"),
         ]),
         .executableTarget(name: "SlackRemoteHelper", dependencies: ["SlackRemoteCore", "SlackRemoteWeb"], linkerSettings: [
             .linkedFramework("AppKit"),

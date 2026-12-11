@@ -120,6 +120,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let settingsItem = menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
         settingsItem.isEnabled = settings != nil
+        let syncItem = addAction(syncTitle, action: #selector(toggleSync), to: menu)
+        switch engine.syncMenu?.menuSync {
+        case .on:
+            syncItem.state = .on
+        case .off:
+            syncItem.state = .off
+        case .unavailable, .none:
+            syncItem.isEnabled = false
+        }
         let loginItem = addAction("Open at Login", action: #selector(toggleOpenAtLogin), to: menu)
         loginItem.state = isOpenAtLogin ? .on : .off
         let quit = menu.addItem(withTitle: "Quit SlackRemote", action: #selector(NSApplication.terminate(_:)),
@@ -335,6 +344,19 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     private var isOpenAtLogin: Bool { login.status == .enabled || login.status == .requiresApproval }
+
+    func noteSyncChange() { rebuild() }
+
+    private var syncTitle: String {
+        guard let menuSync = engine.syncMenu?.menuSync, menuSync != .unavailable else {
+            return "Sync Sessions with iCloud (unavailable)"
+        }
+        return "Sync Sessions with iCloud"
+    }
+
+    @objc private func toggleSync() {
+        engine.syncMenu?.toggleEnabled()
+    }
 
     @objc private func toggleOpenAtLogin() {
         setOpenAtLogin(!isOpenAtLogin)

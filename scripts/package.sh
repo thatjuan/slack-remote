@@ -5,21 +5,29 @@
 set -eu
 
 usage() {
-    printf 'Usage: %s [--sign IDENTITY] [--notarize PROFILE]\n' "$0" >&2
+    printf 'Usage: %s [--sign IDENTITY] [--notarize PROFILE] [--profile PATH]\n' "$0" >&2
     exit 2
 }
 
 identity=-
 profile=
+provision=
 while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] && [ -n "$2" ] || usage
     case "$1" in
         --sign) identity=$2 ;;
         --notarize) profile=$2 ;;
+        --profile) provision=$2 ;;
         *) usage ;;
     esac
     shift 2
 done
+if [ -n "$provision" ]; then
+    case "$provision" in
+        /*) ;;
+        *) provision="$PWD/$provision" ;;
+    esac
+fi
 if [ -n "$profile" ] && [ "$identity" = - ]; then
     printf 'Notarization requires --sign with a Developer ID Application identity.\n' >&2
     exit 2
@@ -30,7 +38,11 @@ cd "$(/usr/bin/dirname "$0")/.."
 staged=$(/usr/bin/mktemp -d "$PWD/dist/.package.XXXXXXXX")
 trap '/bin/rm -rf "$staged"' EXIT
 trap 'exit 1' HUP INT TERM
-app=$(scripts/build-app.sh --universal --sign "$identity" --output "$staged")
+if [ -n "$provision" ]; then
+    app=$(scripts/build-app.sh --universal --sign "$identity" --profile "$provision" --output "$staged")
+else
+    app=$(scripts/build-app.sh --universal --sign "$identity" --output "$staged")
+fi
 binary="$app/Contents/Helpers/slack-remote"
 version=$("$binary" --version)
 archive="slack-remote-$version-macos.zip"

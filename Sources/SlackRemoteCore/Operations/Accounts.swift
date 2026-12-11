@@ -66,3 +66,61 @@ public struct AccountsRemoveRequest: RemoteOperation, Equatable {
         return Output(removed: true)
     }
 }
+
+/// Run one iCloud session pass. It never asks for safe-mode approval.
+public struct AccountsSyncRequest: RemoteOperation, Equatable {
+    public struct Output: Encodable, Sendable, Equatable {
+        public struct Conflict: Encodable, Sendable, Equatable {
+            public let team: String
+            public let reason: String
+
+            public init(team: String, reason: String) {
+                self.team = team
+                self.reason = reason
+            }
+        }
+
+        public let status: String
+        public let imported: [String]
+        public let updated: [String]
+        public let removed: [String]
+        public let exported: [String]
+        public let conflicts: [Conflict]
+        public let detail: String?
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(status, forKey: .status)
+            try container.encode(imported, forKey: .imported)
+            try container.encode(updated, forKey: .updated)
+            try container.encode(removed, forKey: .removed)
+            try container.encode(exported, forKey: .exported)
+            try container.encode(conflicts, forKey: .conflicts)
+            try container.encodeIfPresent(detail, forKey: .detail)
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case status, imported, updated, removed, exported, conflicts, detail
+        }
+    }
+
+    public init() {}
+
+    public func run(in context: OperationContext) async throws -> Output {
+        let report = await context.syncNow()
+        let policy = context.policy()
+        func visible(_ accounts: [SyncReport.Account]) -> [String] {
+            accounts.compactMap { account in
+                guard account.teams.contains(where: { !policy.isLocked($0) }) else { return nil }
+                return account.id.rawValue.uuidString
+            }
+        }
+        let conflicts = report.conflicts.filter { !policy.isLocked($0.team) }.map {
+            Output.Conflict(team: $0.team.rawValue, reason: $0.reason)
+        }
+        return Output(status: report.status.rawValue, imported: visible(report.imported),
+                      updated: visible(report.updated), removed: visible(report.removed),
+                      exported: visible(report.exported), conflicts: conflicts,
+                      detail: report.status == .on ? nil : report.detail)
+    }
+}

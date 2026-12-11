@@ -41,6 +41,7 @@ public enum Operation: Codable, Equatable, Sendable {
     case accountsList(AccountsListRequest)
     case accountsAdd(AccountsAddRequest)
     case accountsRemove(AccountsRemoveRequest)
+    case accountsSync(AccountsSyncRequest)
     case read(ReadRequest)
     case search(SearchRequest)
     case channels(ChannelsRequest)
@@ -60,6 +61,7 @@ public enum Operation: Codable, Equatable, Sendable {
         case .accountsList(let request): return request
         case .accountsAdd(let request): return request
         case .accountsRemove(let request): return request
+        case .accountsSync(let request): return request
         case .read(let request): return request
         case .search(let request): return request
         case .channels(let request): return request
@@ -125,6 +127,10 @@ public struct OperationContext: Sendable {
     private let userDirectory: @Sendable (TeamID) async -> UserDirectory
     public let ui: AccountUI
     public let warn: @Sendable (String) -> Void
+    /// Current iCloud sync status. Does not run a pass.
+    public let syncStatus: @Sendable () async -> SyncReport
+    /// Run the same pass the menu runs on its timer.
+    public let syncNow: @Sendable () async -> SyncReport
 
     public init(deadline: Date, config: Config?, file: FileHandle? = nil, upload: FileUpload? = nil,
                 download: FileDownload? = nil, helperVersion: String,
@@ -143,7 +149,9 @@ public struct OperationContext: Sendable {
                 emit: (@Sendable (Data) throws -> Void)? = nil,
                 sentMessages: SentMessages = SentMessages(),
                 ui: AccountUI,
-                warn: @escaping @Sendable (String) -> Void) {
+                warn: @escaping @Sendable (String) -> Void,
+                syncStatus: (@Sendable () async -> SyncReport)? = nil,
+                syncNow: (@Sendable () async -> SyncReport)? = nil) {
         self.deadline = deadline
         self.config = config
         self.file = file
@@ -164,6 +172,8 @@ public struct OperationContext: Sendable {
         self.userDirectory = users
         self.ui = ui
         self.warn = warn
+        self.syncStatus = syncStatus ?? { SyncReport.unavailable(SyncReport.noEntitlementDetail) }
+        self.syncNow = syncNow ?? { SyncReport.unavailable(SyncReport.noEntitlementDetail) }
     }
 
     /// The helper's shared name cache for this workspace.
