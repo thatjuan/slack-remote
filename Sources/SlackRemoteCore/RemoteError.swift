@@ -8,7 +8,6 @@ public enum RemoteError: Error, Equatable {
     case timeout
     case notImplemented
     case unsupportedDestination
-    case writeNotAllowed
     case policyDenied(reason: PolicyDenial, team: TeamID, conversation: ConversationID?)
     case approvalDenied(reason: ApprovalDenial)
     case fileRejected(reason: String)
@@ -42,7 +41,6 @@ public enum RemoteError: Error, Equatable {
         case .timeout: return "timeout"
         case .notImplemented: return "not_implemented"
         case .unsupportedDestination: return "unsupported_destination"
-        case .writeNotAllowed: return "write_not_allowed"
         case .policyDenied: return "policy_denied"
         case .approvalDenied: return "approval_denied"
         case .fileRejected: return "file_rejected"
@@ -75,7 +73,7 @@ public enum RemoteError: Error, Equatable {
         case .destinationUnreachable, .destinationUnavailable, .unsupportedDestination, .messageNotFound,
              .fileNotFound: return 13
         case .rateLimited: return 14
-        case .unsafeText, .writeNotAllowed, .fileRejected: return 15
+        case .unsafeText, .fileRejected: return 15
         case .policyDenied, .approvalDenied: return 16
         case .sendUnconfirmed, .reactionUnconfirmed, .uploadUnconfirmed: return 17
         case .timeout: return 18
@@ -99,7 +97,6 @@ public enum RemoteError: Error, Equatable {
         case .timeout: return "The command deadline passed."
         case .notImplemented: return "This command is not implemented yet."
         case .unsupportedDestination: return "This command does not support the requested destination."
-        case .writeNotAllowed: return "The destination is outside the configured write allowlist."
         case .policyDenied:
             return "SlackRemote's settings do not allow this action. Ask the person who uses SlackRemote to change them."
         case .approvalDenied:

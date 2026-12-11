@@ -58,7 +58,7 @@ public struct WritePreview: Encodable, Sendable {
     }
 }
 
-/// Checks the account and write allowlist before input validation or Slack requests.
+/// Checks the account and access policy before input validation or Slack requests.
 struct WritePreflight {
     let destination: Destination
     let api: SlackAPI
@@ -92,7 +92,6 @@ struct WritePreflight {
         api = try await context.api(destination.team)
         conversations = context.conversations
         try context.policy().check(.write, team: destination.team, conversation: destination.conversation)
-        try context.config?.requireWriteAllowed(to: destination)
     }
 
     /// Verifies the conversation and, when supplied, that the timestamp is a thread root.

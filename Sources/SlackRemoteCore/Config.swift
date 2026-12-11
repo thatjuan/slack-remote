@@ -3,7 +3,6 @@ import Foundation
 
 public struct Config: Codable, Sendable {
     public var destinations: [String: Destination] = [:]
-    public var restrictWritesToDestinations = false
 
     public init() {}
 
@@ -78,12 +77,6 @@ public struct Config: Codable, Sendable {
             return directory
         } catch {
             throw RemoteError.configInvalid
-        }
-    }
-
-    public func requireWriteAllowed(to destination: Destination) throws {
-        if restrictWritesToDestinations && !destinations.values.contains(destination) {
-            throw RemoteError.writeNotAllowed
         }
     }
 

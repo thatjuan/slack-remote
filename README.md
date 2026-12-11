@@ -51,8 +51,6 @@ slack-remote dest add notes --team "$TEAM_ID" --channel "$CONVERSATION_ID"
 slack-remote read --dest notes
 ```
 
-Set `restrictWritesToDestinations` to `true` in `~/.config/slack-remote/config.json` to restrict writes to configured destinations. Keep the file private with mode `0600`.
-
 SlackRemote checks each signed-in account every few hours and reloads Slack for it once a day to keep the session alive. If a session still expires, for example when a workspace limits how long sessions last, the account shows **Sign In Again…** in the SlackRemote menu.
 
 ## Sync across Macs

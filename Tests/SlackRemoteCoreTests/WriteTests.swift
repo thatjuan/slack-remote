@@ -39,7 +39,7 @@ struct WriteTests {
 
     private func context(
         _ transport: StubTransport, unavailable: Bool = false, file: FileHandle? = nil,
-        allowed: Bool = true, timeout: Double = 10, upload: FileUpload? = nil,
+        timeout: Double = 10, upload: FileUpload? = nil,
         policy: AccessPolicy = AccessPolicy(),
         approve: (@Sendable (ApprovalRequest) async throws -> Date)? = nil,
         apiUntil: (@Sendable (TeamID?, Date) async throws -> SlackAPI)? = nil,
@@ -47,10 +47,6 @@ struct WriteTests {
     ) -> OperationContext {
         var settings = Config()
         settings.destinations["fixture"] = Self.destination
-        settings.restrictWritesToDestinations = true
-        if !allowed {
-            settings.destinations["fixture"] = nil
-        }
         let deadline = Date().addingTimeInterval(timeout)
         let record = AccountRecord(id: AccountID(), teams: [
             .init(id: Self.team, name: "Acme", url: URL(string: "https://acme.slack.com")!,
@@ -96,14 +92,11 @@ struct WriteTests {
         #expect(await transport.calls.isEmpty)
     }
 
-    @Test func resolvesAccountBeforeAllowlistAndValidatesBeforeContactingSlack() async {
+    @Test func resolvesAccountAndValidatesBeforeContactingSlack() async {
         let transport = StubTransport([])
         let request = SendRequest(target: .explicit(Self.destination), text: "/x", dryRun: true)
         await #expect(throws: RemoteError.noAccount(team: Self.team)) {
-            try await request.run(in: context(transport, unavailable: true, allowed: false))
-        }
-        await #expect(throws: RemoteError.writeNotAllowed) {
-            try await request.run(in: context(transport, allowed: false))
+            try await request.run(in: context(transport, unavailable: true))
         }
         await #expect(throws: RemoteError.unsafeText(reason: "slash_command")) {
             try await request.run(in: context(transport))

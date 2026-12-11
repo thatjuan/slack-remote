@@ -67,7 +67,7 @@ struct InstructionsTests {
         let errors: [RemoteError] = [
             .internalError(operation: "test"), .helperVersionMismatch, .destinationUnreachable,
             .destinationUnavailable(reason: .archived), .unsafeText(reason: "test"), .sendUnconfirmed,
-            .timeout, .notImplemented, .unsupportedDestination, .writeNotAllowed, .fileRejected(reason: "test"),
+            .timeout, .notImplemented, .unsupportedDestination, .fileRejected(reason: "test"),
             .reactionUnconfirmed, .uploadUnconfirmed, .interrupted, .partialResult, .accountMismatch,
             .accountUnverified, .configInvalid, .noAccount(team: nil), .teamRequired(teams: []),
             .accountSignedOut(team: "Example Workspace"), .sessionExpired, .sessionUnavailable, .networkUnavailable,
