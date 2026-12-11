@@ -13,14 +13,12 @@ struct ConfigTests {
         var config = Config()
         config.destinations["notes"] = destination
         try config.save(to: url)
-        config.restrictWritesToDestinations = true
         try config.save(to: url)
 
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         #expect(attributes[.posixPermissions] as? Int == 0o600)
         let loaded = try #require(try Config.load(from: url))
         #expect(loaded.destinations == ["notes": destination])
-        #expect(loaded.restrictWritesToDestinations)
         let json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         let destinations = try #require(json["destinations"] as? [String: [String: String]])
         #expect(destinations["notes"] == ["team": "T0AAAAAAA", "conversation": "C0BBBBBBB"])
@@ -46,18 +44,5 @@ struct ConfigTests {
         let config = try #require(try Config.load(from: url))
         #expect(config.destinations["notes"] == Destination(team: TeamID("T0AAAAAAA")!,
                                                            conversation: ConversationID("C0BBBBBBB")!))
-        #expect(config.restrictWritesToDestinations)
-    }
-
-    @Test func allowlistMatchesExactTeamAndConversation() throws {
-        var config = Config()
-        config.restrictWritesToDestinations = true
-        let conversation = ConversationID("C0BBBBBBB")!
-        let permitted = Destination(team: TeamID("T0AAAAAAA")!, conversation: conversation)
-        config.destinations["notes"] = permitted
-        try config.requireWriteAllowed(to: permitted)
-        let other = Destination(team: TeamID("T0EEEEEEE")!, conversation: conversation)
-        let error = #expect(throws: RemoteError.self) { try config.requireWriteAllowed(to: other) }
-        #expect(error?.code == "write_not_allowed")
     }
 }

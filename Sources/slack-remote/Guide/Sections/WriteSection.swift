@@ -29,7 +29,7 @@ extension Guide {
 
     Write `<https://x|label>` for a labeled link. Markdown `**bold**` and `[label](url)` do not render as bold and a labeled link in Slack mrkdwn.
 
-    Review `.result.plan[]` from a dry run. The app checks the account, allowlist, conversation and input, and verifies the parent for a reply or threaded upload. A reaction dry run checks the conversation and emoji syntax. Slack checks the target message and emoji availability when adding the reaction.
+    Review `.result.plan[]` from a dry run. The app checks the account, access settings, conversation and input, and verifies the parent for a reply or threaded upload. A reaction dry run checks the conversation and emoji syntax. Slack checks the target message and emoji availability when adding the reaction.
 
     ```json
     {"dryRun":true,"team":"T0123ABCD","conversation":"C0123ABCD","conversationName":"ops","account":{"user":"U0123ABCD","userName":"Example Person"},"plan":["post message (10 characters)"]}

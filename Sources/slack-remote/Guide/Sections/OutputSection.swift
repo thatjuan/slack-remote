@@ -29,7 +29,7 @@ extension Guide {
     | 11 | `session_unavailable`, `network_unavailable` | Retry once after a few seconds. If it persists, ask the human to check the network or choose **Sign In Again…** in the SlackRemote menu. |
     | 13 | `destination_unreachable`, `unsupported_destination`, `message_not_found`, `file_not_found` | Fix the ID or destination name. Do not retry unchanged. For `message_not_found` on a thread, check that you passed the parent `ts`. For `file_not_found`, check the file ID and workspace. For `destination_unreachable`, inspect `error.details.reason` for `archived` or `not_a_member` when present. |
     | 14 | `rate_limited` | Wait `error.details.retryAfter` seconds if present, else 30 s, then retry. |
-    | 15 | `unsafe_text`, `write_not_allowed`, `file_rejected` | Change the input. `write_not_allowed` means the config restricts writes to saved destinations. Ask the human before adding one. |
+    | 15 | `unsafe_text`, `file_rejected` | Change the input. |
     | 16 | `policy_denied`, `approval_denied` | Blocked by SlackRemote settings or safe mode. Do not retry or route around it. For `policy_denied`, tell the human what was refused using `error.details` (`reason`, `team`, and `conversation` when present). For `approval_denied`, nothing was sent (`error.details.reason` is `denied` or `timeout`); do not retry unless the human asks. |
     | 17 | `send_unconfirmed`, `reaction_unconfirmed`, `upload_unconfirmed` | **Do not retry blindly.** The write may have happened. `read` the conversation (or thread) and look for it first. |
     | 18 | `timeout` | Retry with a larger `--timeout`, or for `watch` with `result.matched`, treat as “no match in time” if zero or an unmet count otherwise. |

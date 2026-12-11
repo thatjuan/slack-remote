@@ -38,10 +38,10 @@ extension Guide {
     {"team":"T0123ABCD","teamName":"Example Workspace","url":"https://example.slack.com","user":"U0123ABCD","userName":"example-person","selfDM":"D0123ABCD","account":"00000000-0000-4000-8000-000000000001"}
     ```
 
-    Keep `~/.config/slack-remote/config.json` private with mode `0600`. Use `dest add` to save destinations. Set `restrictWritesToDestinations` to `true` to allow writes only to conversations in `destinations`, including when you address one by raw IDs. Set `SLACK_REMOTE_CONFIG` to use a different file. Relative paths resolve from the CLI's working directory. The CLI passes the selected config path to the helper.
+    Keep `~/.config/slack-remote/config.json` private with mode `0600`. Use `dest add` to save destinations. Set `SLACK_REMOTE_CONFIG` to use a different file. Relative paths resolve from the CLI's working directory. The CLI passes the selected config path to the helper.
 
     ```json
-    {"destinations":{"ops":{"team":"T0123ABCD","conversation":"C0123ABCD"}},"restrictWritesToDestinations":true}
+    {"destinations":{"ops":{"team":"T0123ABCD","conversation":"C0123ABCD"}}}
     ```
     """#)
 }
