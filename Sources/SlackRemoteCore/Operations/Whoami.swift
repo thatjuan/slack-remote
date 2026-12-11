@@ -60,12 +60,14 @@ public struct WhoamiRequest: RemoteOperation, Equatable {
 }
 
 /// The identity returned by Slack; snake case decodes `user_id` as `userId`.
-struct SlackIdentity: Decodable {
-    let userId: UserID
+public struct SlackIdentity: Decodable, Sendable {
+    public let userId: UserID
 }
 
 extension SlackAPI {
-    func verifiedIdentity() async throws -> SlackIdentity {
+    /// Verifies the session with `auth.test` and confirms it matches the expected user.
+    @discardableResult
+    public func verifiedIdentity() async throws -> SlackIdentity {
         let identity = try await call("auth.test", as: SlackIdentity.self)
         guard identity.userId == user else { throw RemoteError.accountMismatch }
         return identity

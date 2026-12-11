@@ -15,8 +15,16 @@ public final class SessionPool {
         self.file = file
     }
 
+    /// Outcome of a background full-client reload for an account profile.
+    public enum ClientReloadResult: Sendable, Equatable {
+        case reloaded(succeeded: Bool, hadStoredToken: Bool, dCookieExpiryBefore: Date?, dCookieExpiryAfter: Date?)
+        case skippedRefreshInProgress
+        case unavailable
+    }
+
     public var records: [AccountRecord] { file.accounts }
     public var onChange: (() -> Void)?
+    public var onAccountsChange: (() -> Void)?
     var onRemoval: (([TeamID]) -> Void)?
 
     /// Reconcile once before sign-in can create a profile of its own.
@@ -44,6 +52,37 @@ public final class SessionPool {
         guard let record = records.first(where: { $0.teams.contains { $0.id == team } }),
               let session = sessions[record.id] else { return nil }
         return (record, session)
+    }
+
+    /// Reloads Slack's full web client once to let it refresh session cookies and local storage.
+    public func reloadClient(for team: TeamID) async -> ClientReloadResult {
+        guard let (record, target) = session(for: team), record.state == .active else {
+            return .unavailable
+        }
+        guard !target.isRefreshing else {
+            return .skippedRefreshInProgress
+        }
+        let hadStoredToken = await target.hasStoredToken(for: team)
+        let dCookieExpiryBefore = await Self.sessionCookieExpiry(of: target)
+        // The account can be removed or start a refresh while the reads above wait.
+        guard let (current, latest) = session(for: team), latest === target, current.state == .active else {
+            return .unavailable
+        }
+        guard !target.isRefreshing else { return .skippedRefreshInProgress }
+        let recovered = await target.refresh(for: team)
+        let dCookieExpiryAfter = await Self.sessionCookieExpiry(of: target)
+        return .reloaded(
+            succeeded: recovered != nil,
+            hadStoredToken: hadStoredToken,
+            dCookieExpiryBefore: dCookieExpiryBefore,
+            dCookieExpiryAfter: dCookieExpiryAfter
+        )
+    }
+
+    /// The expiry of the profile's `d` session cookie, without reading its value.
+    private static func sessionCookieExpiry(of session: SlackSession) async -> Date? {
+        guard let store = session.dataStore else { return nil }
+        return await slackCookieExpiry(named: "d", in: store)
     }
 
     /// Commit the record before adopting its browser session.
@@ -103,5 +142,6 @@ public final class SessionPool {
         try AccountStore.save(next)
         file = next
         onChange?()
+        onAccountsChange?()
     }
 }
