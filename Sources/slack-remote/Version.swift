@@ -1,3 +1,3 @@
 enum SlackRemoteVersion {
-    static let current = "2.6.1"
+    static let current = "2.7.0"
 }
