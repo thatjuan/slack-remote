@@ -420,13 +420,30 @@ struct ActivityView: View {
 
 private struct ActivityInspectorView: View {
     let entry: ActivityLog.Entry
+    @State private var slackOpenFailed = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(entry.command)
-                    .font(.headline)
-                    .monospaced()
+                HStack {
+                    Text(entry.command)
+                        .font(.headline)
+                        .monospaced()
+                    Spacer()
+                    if let slackURL = entry.slackURL {
+                        Link("Open in Slack", destination: slackURL)
+                            .environment(\.openURL, OpenURLAction { url in
+                                let opened = NSWorkspace.shared.open(url)
+                                slackOpenFailed = !opened
+                                return opened ? .handled : .discarded
+                            })
+                    }
+                }
+                if slackOpenFailed {
+                    Text("Couldn’t open Slack. Check that the Slack desktop app is installed.")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
 
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 6) {
                     row("Time", entry.startedAt.formatted(date: .long, time: .standard))
@@ -454,6 +471,7 @@ private struct ActivityInspectorView: View {
             }
             .padding()
         }
+        .onChange(of: entry.id) { slackOpenFailed = false }
     }
 
     private func row(_ label: String, _ value: String) -> some View {

@@ -33,6 +33,7 @@ public final class SignInWindowController: NSWindowController, NSWindowDelegate,
     private var browser: SignInBrowserView?
     private var popups: [ObjectIdentifier: NSWindow] = [:]
     private var polls: [ObjectIdentifier: Task<Void, Never>] = [:]
+    private let continuedPages = NSHashTable<WKBackForwardListItem>.weakObjects()
 
     public var accountID: AccountID { id }
     public var isAddingAccount: Bool {
@@ -103,6 +104,11 @@ public final class SignInWindowController: NSWindowController, NSWindowDelegate,
         guard let scheme = navigationAction.request.url?.scheme, scheme == "https" || scheme == "about" else {
             return .cancel
         }
+        // Cancel before provisional navigation so a manual link (including a popup), Back, or Reload wins.
+        if !Self.isClient(webView.url),
+           navigationAction.targetFrame?.isMainFrame ?? navigationAction.sourceFrame.isMainFrame {
+            polls.removeValue(forKey: ObjectIdentifier(webView))?.cancel()
+        }
         return .allow
     }
 
@@ -141,7 +147,7 @@ public final class SignInWindowController: NSWindowController, NSWindowDelegate,
         let purpose = self.purpose
         polls[key] = Task { [weak self, weak webView] in
             if !isClient {
-                if let webView { await Self.followBrowserLink(in: webView, from: url) }
+                if let webView { await self?.followBrowserLink(in: webView, from: url) }
                 return
             }
             guard let store = webView?.configuration.websiteDataStore else { return }
@@ -181,16 +187,54 @@ public final class SignInWindowController: NSWindowController, NSWindowDelegate,
     }
 
     /// Follow Slack's own browser continuation on the desktop-app interstitial.
-    private static func followBrowserLink(in webView: WKWebView, from url: URL) async {
-        let destination = try? await webView.callAsyncJavaScript(#"""
-            const link = Array.from(document.links).find(({textContent}) =>
-                /(?:use|open|continue|launch).{0,40}\b(?:in (?:your |the )?(?:web )?browser|on the web)\b/i
-                    .test(textContent.trim().replace(/\s+/g, ' ')));
-            return link?.href ?? null;
-            """#, arguments: [:], in: nil, contentWorld: .defaultClient) as? String
-        guard !Task.isCancelled, webView.url == url, let destination,
-              let next = slackHTTPSURL(destination), next != url else { return }
+    private func followBrowserLink(in webView: WKWebView, from url: URL) async {
+        // Returning to an interstitial in history should leave its manual controls available.
+        let page = webView.backForwardList.currentItem
+        if let page, continuedPages.contains(page) { return }
+        guard let next = await Self.browserContinuation(in: webView, from: url),
+              !Task.isCancelled, !webView.isLoading, webView.url == url,
+              webView.backForwardList.currentItem === page else { return }
+        if let page { continuedPages.add(page) }
         webView.load(URLRequest(url: next))
+    }
+
+    static func browserContinuation(in webView: WKWebView, from url: URL, timeout: Duration = .seconds(5)) async -> URL? {
+        guard slackHTTPSURL(url.absoluteString) != nil else { return nil }
+        let deadline = ContinuousClock.now + timeout
+        repeat {
+            guard !Task.isCancelled, !webView.isLoading, webView.url == url else { return nil }
+            let destination = try? await webView.callAsyncJavaScript(#"""
+                const source = new URL(location.href);
+                if (source.href !== new URL(pageURL).href) return null;
+
+                const normalize = text => text.trim().replace(/\s+/g, ' ');
+                const interstitial = document.querySelector('[data-qa="ssb_redirect_loading_page"]');
+                if (!interstitial && !/^\/ssb\/redirect\/?$/.test(source.pathname) &&
+                    !/Click ["“]Open Slack["”] to launch the desktop app/i.test(normalize(document.body?.innerText ?? ''))) {
+                    return null;
+                }
+
+                // Slack may link only "Slack in your browser" in a longer sentence.
+                const label = /^(?:(?:you can also )?use |open )?Slack (?:in (?:your |the )?(?:web )?browser|on the web)[.!]?$/i;
+                const links = Array.from((interstitial ?? document).querySelectorAll('a[href]:not([download])'))
+                    .filter(link => link.getClientRects().length && getComputedStyle(link).visibility === 'visible' &&
+                        link.checkVisibility?.({checkOpacity: true, checkVisibilityCSS: true}) !== false &&
+                        !link.closest('[inert], [aria-hidden="true"]') && label.test(normalize(link.innerText)));
+                if (links.length !== 1) return null;
+
+                const link = links[0];
+                const href = link.getAttribute('href').trim();
+                if (!href || href.startsWith('#')) return null;
+                const target = new URL(link.href);
+                source.hash = target.hash = '';
+                return source.href === target.href ? null : link.href;
+                """#, arguments: ["pageURL": url.absoluteString], in: nil, contentWorld: .defaultClient) as? String
+            guard !Task.isCancelled, !webView.isLoading, webView.url == url else { return nil }
+            if let destination, let next = slackHTTPSURL(destination) { return next }
+            guard ContinuousClock.now < deadline else { return nil }
+            try? await Task.sleep(for: .milliseconds(250))
+        } while ContinuousClock.now < deadline
+        return nil
     }
 
     private static func isClient(_ url: URL?) -> Bool {

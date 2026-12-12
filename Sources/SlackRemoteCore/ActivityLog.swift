@@ -93,6 +93,55 @@ public actor ActivityLog {
             self.requestJSON = requestJSON
             self.resultJSON = resultJSON
         }
+
+        /// A desktop Slack link using the workspace and conversation recorded for this call.
+        public var slackURL: URL? {
+            guard let teamID, let conversationID else { return nil }
+
+            // slack://channel opens channels and DMs by ID. The desktop client takes the exact
+            // timestamp in `message` and the parent in `thread_ts`, which can also open a thread on its own.
+            var components = URLComponents()
+            components.scheme = "slack"
+            components.host = "channel"
+            var query = [URLQueryItem(name: "team", value: teamID.rawValue),
+                         URLQueryItem(name: "id", value: conversationID.rawValue)]
+            if let location = slackMessageLocation {
+                if let message = location.message {
+                    query.append(URLQueryItem(name: "message", value: message))
+                }
+                if let thread = location.thread {
+                    query.append(URLQueryItem(name: "thread_ts", value: thread))
+                }
+            }
+            components.queryItems = query
+            return components.url
+        }
+
+        private var slackMessageLocation: (message: String?, thread: String?)? {
+            let decoder = JSONDecoder()
+            switch command {
+            case "read":
+                guard case .read(let request)? = try? decoder.decode(Operation.self, from: Data(requestJSON.utf8)),
+                      let thread = request.thread, SlackTimestamp.isValid(thread) else { return nil }
+                return (nil, thread)
+            case "send", "reply", "react", "upload":
+                guard status == 0, let resultJSON,
+                      let receipt = try? decoder.decode(WriteLocation.self, from: Data(resultJSON.utf8)),
+                      receipt.dryRun != true,
+                      receipt.ts.map(SlackTimestamp.isValid) ?? (command == "upload"),
+                      receipt.thread.map(SlackTimestamp.isValid) ?? (command != "reply") else { return nil }
+                return (receipt.ts, receipt.thread)
+            default:
+                return nil
+            }
+        }
+
+        /// WriteResult encodes the receipt or preview directly at the top level.
+        private struct WriteLocation: Decodable {
+            let ts: String?
+            let thread: String?
+            let dryRun: Bool?
+        }
     }
 
     /// Filters and cursor paging options for reading entries newest first.
