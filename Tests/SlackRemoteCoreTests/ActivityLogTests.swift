@@ -320,12 +320,12 @@ struct ActivityLogTests {
     }
 
     @Test func slackURLRequiresBothRecordedIDs() throws {
-        let request = Operation.read(.init(destination: .init(team: Self.teamA, conversation: Self.channel)))
+        let request = SlackRemoteCore.Operation.read(.init(destination: .init(team: Self.teamA, conversation: Self.channel)))
         #expect(try loggedEntry(request, command: "read", team: nil).slackURL == nil)
         #expect(try loggedEntry(request, command: "read", conversation: nil).slackURL == nil)
     }
 
-    private func loggedEntry(_ request: Operation, command: String, team: TeamID? = ActivityLogTests.teamA,
+    private func loggedEntry(_ request: SlackRemoteCore.Operation, command: String, team: TeamID? = ActivityLogTests.teamA,
                              conversation: ConversationID? = ActivityLogTests.channel, status: Int32 = 0,
                              resultJSON: String? = nil) throws -> ActivityLog.Entry {
         let requestJSON = String(decoding: try JSONEncoder().encode(request), as: UTF8.self)
