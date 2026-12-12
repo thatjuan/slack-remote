@@ -230,6 +230,111 @@ struct ActivityLogTests {
         }
     }
 
+    // MARK: - Slack destinations
+
+    @Test func slackURLUsesRecordedDestinationAndTargetsThePostedMessage() throws {
+        let sent = SendRequest(target: .named("renamed-destination"), text: "Updated")
+        let sentReceipt = MessageReceipt(team: Self.teamA, conversation: Self.channel,
+                                         thread: nil, ts: "1700000000.000100")
+        let sendEntry = try loggedEntry(.send(sent), command: "send",
+                                        resultJSON: sent.describe(.completed(sentReceipt), config: nil).resultJSON)
+        #expect(sendEntry.slackURL?.absoluteString ==
+                "slack://channel?team=T0123ABCD&id=C0123ABCD&message=1700000000.000100")
+
+        let reply = ReplyRequest(target: sent.target, thread: sentReceipt.ts, text: "Done")
+        let replyReceipt = MessageReceipt(team: Self.teamA, conversation: Self.channel,
+                                          thread: reply.thread, ts: "1700000005.000200")
+        let replyEntry = try loggedEntry(.reply(reply), command: "reply",
+                                         resultJSON: reply.describe(.completed(replyReceipt), config: nil).resultJSON)
+        #expect(replyEntry.slackURL?.absoluteString ==
+                "slack://channel?team=T0123ABCD&id=C0123ABCD&message=1700000005.000200&thread_ts=1700000000.000100")
+    }
+
+    @Test func slackURLTargetsTheReactedMessage() throws {
+        let destination = Destination(team: Self.teamA, conversation: Self.channel)
+        let reaction = ReactRequest(target: .explicit(destination), ts: "1700000005.000200", emoji: "tada")
+        let receipt = ReactRequest.Receipt(team: Self.teamA, conversation: Self.channel,
+                                           ts: reaction.ts, emoji: reaction.emoji, alreadyReacted: false)
+        let entry = try loggedEntry(.react(reaction), command: "react",
+                                    resultJSON: reaction.describe(.completed(receipt), config: nil).resultJSON)
+        #expect(entry.slackURL?.absoluteString ==
+                "slack://channel?team=T0123ABCD&id=C0123ABCD&message=1700000005.000200")
+    }
+
+    @Test(arguments: ["1700000005.000200", nil] as [String?])
+    func slackURLTargetsTheUploadShareOrItsThread(shareTimestamp: String?) throws {
+        let destination = Destination(team: Self.teamA, conversation: Self.channel)
+        let upload = UploadRequest(target: .explicit(destination), fileName: "report.pdf", thread: "1700000000.000100")
+        let receipt = UploadRequest.Receipt(team: Self.teamA, conversation: Self.channel, thread: upload.thread,
+                                            fileId: "F0123", fileName: upload.fileName, size: 120_000, ts: shareTimestamp)
+        let entry = try loggedEntry(.upload(upload), command: "upload",
+                                    resultJSON: upload.describe(.completed(receipt), config: nil).resultJSON)
+        let message = shareTimestamp.map { "&message=\($0)" } ?? ""
+        #expect(entry.slackURL?.absoluteString ==
+                "slack://channel?team=T0123ABCD&id=C0123ABCD\(message)&thread_ts=1700000000.000100")
+    }
+
+    @Test func slackURLTargetsTheConversationOrReadThread() throws {
+        let channel = Destination(team: Self.teamA, conversation: Self.channel)
+        let channelEntry = try loggedEntry(.read(.init(destination: channel)), command: "read")
+        #expect(channelEntry.slackURL?.absoluteString == "slack://channel?team=T0123ABCD&id=C0123ABCD")
+
+        let dm = Destination(team: Self.teamB, conversation: Self.dm)
+        let dmEntry = try loggedEntry(.read(.init(destination: dm)), command: "read", team: dm.team,
+                                      conversation: dm.conversation)
+        #expect(dmEntry.slackURL?.absoluteString == "slack://channel?team=T0999ZZZZ&id=D0123ABCD")
+
+        let thread = ReadRequest(destination: channel, thread: "1700000000.000100")
+        let threadEntry = try loggedEntry(.read(thread), command: "read")
+        #expect(threadEntry.slackURL?.absoluteString ==
+                "slack://channel?team=T0123ABCD&id=C0123ABCD&thread_ts=1700000000.000100")
+
+        let invalidThread = ReadRequest(destination: channel, thread: "1700000000")
+        let invalidEntry = try loggedEntry(.read(invalidThread), command: "read")
+        #expect(invalidEntry.slackURL == channelEntry.slackURL)
+    }
+
+    @Test func slackURLFallsBackForPreviewsFailuresAndMissingOrMalformedReceipts() throws {
+        let destination = Destination(team: Self.teamA, conversation: Self.channel)
+        let reply = ReplyRequest(target: .explicit(destination), thread: "1700000000.000100", text: "Done")
+        let dryRun = ReplyRequest(target: reply.target, thread: reply.thread, text: reply.text, dryRun: true)
+        let preview = WritePreview(team: Self.teamA, conversation: Self.channel, conversationName: "ops",
+                                   account: .init(user: Self.userA, userName: "Ana"), plan: ["Post a reply"])
+        let receipt = MessageReceipt(team: Self.teamA, conversation: Self.channel,
+                                     thread: reply.thread, ts: "1700000005.000200")
+        let invalidReceipt = MessageReceipt(team: Self.teamA, conversation: Self.channel,
+                                            thread: reply.thread, ts: "1700000005")
+        let entries = try [
+            loggedEntry(.reply(dryRun), command: "reply",
+                        resultJSON: dryRun.describe(.dryRun(preview), config: nil).resultJSON),
+            loggedEntry(.reply(reply), command: "reply", status: 1,
+                        resultJSON: reply.describe(.completed(receipt), config: nil).resultJSON),
+            loggedEntry(.reply(reply), command: "reply"),
+            loggedEntry(.reply(reply), command: "reply", resultJSON: #"{"ts":[]}"#),
+            loggedEntry(.reply(reply), command: "reply",
+                        resultJSON: reply.describe(.completed(invalidReceipt), config: nil).resultJSON),
+        ]
+        for entry in entries {
+            #expect(entry.slackURL?.absoluteString == "slack://channel?team=T0123ABCD&id=C0123ABCD")
+        }
+    }
+
+    @Test func slackURLRequiresBothRecordedIDs() throws {
+        let request = Operation.read(.init(destination: .init(team: Self.teamA, conversation: Self.channel)))
+        #expect(try loggedEntry(request, command: "read", team: nil).slackURL == nil)
+        #expect(try loggedEntry(request, command: "read", conversation: nil).slackURL == nil)
+    }
+
+    private func loggedEntry(_ request: Operation, command: String, team: TeamID? = ActivityLogTests.teamA,
+                             conversation: ConversationID? = ActivityLogTests.channel, status: Int32 = 0,
+                             resultJSON: String? = nil) throws -> ActivityLog.Entry {
+        let requestJSON = String(decoding: try JSONEncoder().encode(request), as: UTF8.self)
+        return ActivityLog.Entry(startedAt: Date(), durationMs: 10, command: command,
+                                 kind: command == "read" ? .read : .write, teamID: team, conversationID: conversation,
+                                 summary: "Thread 1700000000.000100", status: status, requestJSON: requestJSON,
+                                 resultJSON: resultJSON)
+    }
+
     // MARK: - Operation descriptions
 
     @Test func describesEveryOperationForSuccessAndFailure() throws {
